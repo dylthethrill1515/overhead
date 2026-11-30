@@ -14,6 +14,15 @@ def distance_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_NM * math.asin(min(1.0, math.sqrt(a)))
 
 
+def on_route(origin: tuple[float, float], dest: tuple[float, float], here: tuple[float, float],
+             slack_nm: float = 150, frac: float = 0.3) -> bool:
+    """True if a plane at `here` could plausibly be flying origin -> dest (small detour from the direct path).
+    Route databases match by callsign and are sometimes stale or wrong, e.g. a flight number reused elsewhere."""
+    direct = distance_nm(*origin, *dest)
+    detour = distance_nm(*origin, *here) + distance_nm(*here, *dest) - direct
+    return detour <= max(slack_nm, frac * direct)
+
+
 def progress(origin: tuple[float, float], dest: tuple[float, float], here: tuple[float, float]) -> float:
     """How far along the route the plane is, 0..1 (by distance flown vs distance left)."""
     flown = distance_nm(*origin, *here)
