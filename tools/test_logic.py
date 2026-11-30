@@ -1,0 +1,64 @@
+"""Checks the screen rules and the drawing code without a real screen: python tools/test_logic.py"""
+import sys, time, datetime as dt
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent / "pygame_stub")); sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
+from overhead import config, brain, demo, animate, app, render_pil
+from overhead.stats import Stats
+from overhead.display import Display
+import pygame
+
+s = config.load()
+st = Stats.__new__(Stats); st.day = dt.date.today().isoformat(); st.seen = {}; st.saved_at = time.time(); st.path = config.pathlib.Path("/tmp/_s.json")
+routes, wx = demo.DemoRoutes(), demo.weather()
+noon = dt.datetime.now().astimezone().replace(hour=12, minute=0)
+night = noon.replace(hour=23, minute=30)
+
+# 1. plane selection + 20 s minimum
+b = brain.Brain(s, st)
+t0 = 1000.0
+m = b.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); assert m.flight == "PD 361", m.flight
+closer = demo._ac("cX", "ACA1", "C-AAAA", "A320", 0.2, 5000)
+m = b.build(demo.SCENARIOS["busy"] + [closer], routes, wx, t0, now=t0 + 5, local=noon); assert m.flight == "PD 361", "held for 20 s"
+m = b.build(demo.SCENARIOS["busy"] + [closer], routes, wx, t0, now=t0 + 25, local=noon); assert m.flight == "AC 1", m.flight
+# emergency jumps the queue immediately
+m = b.build(demo.SCENARIOS["busy"] + [closer] + demo.SCENARIOS["emergency"][:1], routes, wx, t0, now=t0 + 26, local=noon)
+assert m.dot == brain.RED and "7700" in m.reason, m.reason
+# 2. table refreshes once a minute, altitude rounded to 100 ft
+b2 = brain.Brain(s, st)
+m = b2.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); first = m.rows
+moved = [demo._ac(a.hex, a.callsign, a.registration, a.type_code, a.dist_nm, (a.alt_ft or 0) + 349) for a in demo.SCENARIOS["busy"]]
+m = b2.build(moved, routes, wx, t0, now=t0 + 30, local=noon); assert m.rows == first, "table waits a minute"
+m = b2.build(moved, routes, wx, t0, now=t0 + 61, local=noon); assert m.rows[0][3] == "8,500", m.rows[0]
+# 3. clear skies, then clock after 15 min, night = dim clock, alert wakes it
+b3 = brain.Brain(s, st)
+m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clear"
+b3.last_plane_at = t0 - 16 * 60
+m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock" and m.dim == 1.0
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "clock" and m.dim == 0.25
+m = b3.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=night); assert m.kind == "flight" and m.dot == brain.BLUE
+# 4. feed health
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0 - 200, now=t0, local=noon); assert m.footer_colour == brain.YELLOW
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0 - 900, now=t0, local=noon); assert m.footer_right == "Feed offline"
+# 5. animation steps
+assert animate.steps("P", "A") == ["P", "Y", "Z", "A"] and animate.steps("3", "8") == ["3", "6", "7", "8"]
+print("logic tests passed")
+
+# 6. display path: landscape then portrait, mid-flip snapshot
+d = Display(portrait_rotation=90)
+b4 = brain.Brain(s, st)
+sc = app.make_scene(b4.build(demo.SCENARIOS["busy"], routes, wx, time.time(), now=t0, local=noon), "landscape", s)
+d.show(sc, 0.0)
+sc2 = app.make_scene(b4.build(demo.SCENARIOS["busy"], routes, wx, time.time(), now=t0 + 2, local=noon.replace(minute=1)), "landscape", s)
+d.show(sc2, 5.0)
+for t in (5.0, 5.1, 5.3, 5.5):
+    d.tick(t)
+d.tick(5.55); pygame.display.screen.img.save("/tmp/overhead-test-disp_land_mid.png")
+for t in range(56, 140): d.tick(t / 10)
+pygame.display.screen.img.save("/tmp/overhead-test-disp_land_end.png")
+d.scene = None
+sc3 = app.make_scene(b4.build(demo.SCENARIOS["emergency"], routes, wx, time.time(), now=t0 + 3, local=noon), "portrait", s)
+d.show(sc3, 20.0)
+for t in range(200, 210): d.tick(t / 10)
+pygame.display.screen.img.save("/tmp/overhead-test-disp_port_mid.png")
+for t in range(210, 300): d.tick(t / 10)
+pygame.display.screen.img.save("/tmp/overhead-test-disp_port_end.png")
+print("display ok", pygame.display.screen.img.size, "updates", pygame.display.updates)

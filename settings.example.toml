@@ -1,0 +1,43 @@
+# Overhead — settings
+# Copy this file to settings.toml and edit. Lines starting with # are notes.
+
+[location]
+# Centre of the board. Planes within `radius_nm` of this point are shown.
+name = "Kanata"
+latitude = 45.32
+longitude = -75.91
+radius_nm = 15
+
+[weather]
+# Airport whose weather report (METAR) is shown.
+station = "CYOW"
+
+[display]
+# "landscape" or "portrait" — the remote button switches between them.
+orientation = "landscape"
+# Which way the screen is turned for portrait: 90 (clockwise) or 270.
+portrait_rotation = 90
+# Night mode: dimmed clock between these hours (24 h clock).
+night_start = "23:00"
+night_end = "06:00"
+night_brightness = 0.25
+# Show the clock after this many minutes with no planes in range.
+clock_after_minutes = 15
+
+[behaviour]
+# The plane shown as "Now overhead" stays at least this long before changing.
+min_overhead_seconds = 20
+# The table (also in range) refreshes this often.
+table_refresh_seconds = 60
+# Squawk codes treated as emergencies.
+emergency_squawks = ["7700", "7600"]
+# Callsign prefixes treated as medevac flights (yellow dot).
+medevac_prefixes = ["ORNGE", "LIFE", "MEDEVAC"]
+
+[feeds]
+# Flight data. The second is used automatically if the first fails.
+primary = "https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{dist}"
+backup = "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{dist}"
+routes = "https://api.adsbdb.com/v0/callsign/{callsign}"
+metar = "https://aviationweather.gov/api/data/metar?ids={station}&format=json"
+poll_seconds = 10

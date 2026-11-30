@@ -1,0 +1,418 @@
+"""Turns a Model into a Scene: positioned text, lines and split-flap tiles, in design pixels.
+
+Design pixels match the canvas boards exactly: landscape 800 x 500, portrait 500 x 800.
+The renderer scales them to the screen (2.4x on the 1920 x 1200 UPERFECT).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+WHITE, BLACK, TILE_BG, YELLOW = "#FFFFFF", "#000000", "#161616", "#F5C518"
+
+# tile styles: (width, height, font size, corner radius)
+TILES_L = {"fx": (28, 40, 36, 3), "b10": (38, 54, 48, 4), "dx": (24, 40, 35, 3), "clk": (72, 100, 90, 6),
+           "ac": (26, 36, 32, 3), "wl": (17, 24, 21, 2), "wx": (16, 22, 19, 2), "tw": (21, 28, 25, 2),
+           "ck": (112, 158, 142, 8), "dt": (30, 42, 38, 3)}
+TILES_P = dict(TILES_L, fx=(34, 48, 43, 3), ac=(30, 42, 37, 3), wl=(22, 31, 28, 3), tw=(14, 20, 18, 2),
+               dx=(30, 44, 39, 3), ck=(80, 114, 102, 6))
+
+
+@dataclass
+class Text:
+    x: float
+    y: float            # baseline
+    text: str
+    size: float
+    weight: str = "medium"      # "medium" | "semibold"
+    tracking: float = 0.22      # em
+    color: str = WHITE
+    align: str = "left"         # left | right | center
+
+
+@dataclass
+class Rect:
+    x: float
+    y: float
+    w: float
+    h: float
+    color: str = WHITE
+
+
+@dataclass
+class Dashed:
+    x1: float
+    x2: float
+    y: float
+    dash: float = 4
+    gap: float = 4
+    color: str = WHITE
+
+
+@dataclass
+class Dot:
+    cx: float
+    cy: float
+    r: float
+    color: str
+
+
+@dataclass
+class Plane:
+    cx: float
+    cy: float
+    size: float = 18
+    color: str = YELLOW
+
+
+@dataclass
+class Tile:
+    key: str
+    x: float
+    y: float
+    w: float
+    h: float
+    font: float
+    radius: float
+    char: str
+    color: str = WHITE
+
+
+@dataclass
+class Scene:
+    width: int
+    height: int
+    items: list = field(default_factory=list)
+    tiles: list = field(default_factory=list)
+    dim: float = 1.0
+
+
+class Builder:
+    """Helpers for placing things; `measure(text, size, weight, tracking)` returns width in design px."""
+
+    def __init__(self, scene: Scene, measure, styles):
+        self.s, self.measure, self.st = scene, measure, styles
+
+    def text(self, x, y, text, size, weight="medium", tracking=0.22, color=WHITE, align="left", upper=True):
+        t = text.upper() if upper else text
+        self.s.items.append(Text(x, y, t, size, weight, tracking, color, align))
+        return self.width(t, size, weight, tracking)
+
+    def width(self, text, size, weight="medium", tracking=0.22):
+        return self.measure(text, size, weight, tracking)
+
+    def group_w(self, style, n, gap):
+        w = self.st[style][0]
+        return n * w + max(0, n - 1) * gap
+
+    def tiles(self, key, x, y, text, style, gap, color=WHITE, yellow_to=None, count=None, align="left"):
+        w, h, fs, r = self.st[style]
+        n = count if count is not None else len(text)
+        if align == "center":
+            pad = n - len(text)
+            text = " " * (pad // 2) + text + " " * (pad - pad // 2)
+        elif align == "right":
+            text = text.rjust(n)
+        else:
+            text = text.ljust(n)
+        for i, ch in enumerate(text[:n]):
+            c = YELLOW if (yellow_to is not None and i < yellow_to) else color
+            self.s.tiles.append(Tile(f"{key}/{n}/{i}", x + i * (w + gap), y, w, h, fs, r, ch, c))
+        return self.group_w(style, n, gap), h
+
+
+# ----------------------------------------------------------------------------- shared pieces
+def _status(b: Builder, m, x, cy, align="left", total_w=None):
+    """Dot + label + reason on one line; returns width."""
+    parts = []
+    if m.dot:
+        parts.append(("dot", 8, m.dot))
+    parts.append(("text", m.label, WHITE))
+    if m.reason:
+        parts.append(("text", "· " + m.reason, m.dot or WHITE))
+    widths = [8 if p[0] == "dot" else b.width(p[1].upper(), 10) for p in parts]
+    total = sum(widths) + 8 * (len(parts) - 1)
+    if align == "center":
+        x = x - total / 2
+    for p, w in zip(parts, widths):
+        if p[0] == "dot":
+            b.s.items.append(Dot(x + 4, cy, 4, p[2]))
+        else:
+            b.text(x, cy + 3.6, p[1], 10, color=p[2])
+        x += w + 8
+    return total
+
+
+def _route(b: Builder, m, x0, x1, y, style, city_top, line_dy, row_h):
+    """Airport codes, city names, the route line and the plane."""
+    if not m.route:
+        cy = y + row_h / 2
+        tw = b.width(m.route_note.upper(), 9, tracking=0.18)
+        mid = (x0 + x1) / 2
+        b.s.items.append(Dashed(x0, mid - tw / 2 - 14, cy, 2, 2))
+        b.s.items.append(Dashed(mid + tw / 2 + 14, x1, cy, 2, 2))
+        b.text(mid, cy + 3.2, m.route_note, 9, tracking=0.18, align="center")
+        return
+    fc, fcity, tc, tcity, p = m.route
+    w_from, h = b.tiles("from", x0, y + 12, fc[:3], style, 2)
+    w_to = b.group_w(style, 3, 2)
+    b.tiles("to", x1 - w_to, y + 12, tc[:3], style, 2)
+    b.text(x0, y + city_top + 8, fcity, 10)
+    b.text(x1 + 2.2, y + city_top + 8, tcity, 10, align="right")
+    lx0, lx1 = x0 + w_from + 14, x1 - w_to - 14
+    ly = y + line_dy
+    px = lx0 + (lx1 - lx0) * p
+    b.s.items.append(Rect(lx0, ly - 0.5, max(0, px - lx0), 1))
+    b.s.items.append(Dashed(px, lx1, ly, 4, 4))
+    b.s.items.append(Plane(px, ly))
+
+
+def _readout_cell(b: Builder, x, y, title, value, dot, style, label_size, highlight, align="left", dot_r=3.5):
+    """Status dot + title above value tiles. Returns (width, height)."""
+    tw = b.width(title.upper(), label_size, tracking=0.18)
+    lw = tw + (dot_r * 2 + 7 if dot else 0)
+    vw = b.group_w(style, len(value), 2)
+    w = max(lw, vw)
+    lx = x + (w - lw) / 2 if align == "center" else x
+    if dot:
+        b.s.items.append(Dot(lx + dot_r, y + 6, dot_r, dot))
+        lx += dot_r * 2 + 7
+    b.text(lx, y + 6 + label_size * 0.36, title, label_size, tracking=0.18)
+    vx = x + (w - vw) / 2 if align == "center" else x
+    yel = value.find(" ") if (highlight and " " in value) else None
+    _, h = b.tiles(f"rd-{title}", vx, y + 12 + (8 if label_size >= 10 else 6), value, style, 2, yellow_to=yel)
+    return w, 12 + (8 if label_size >= 10 else 6) + h
+
+
+def _table(b: Builder, m, x, y, heads, margins, spec, style, rows_n, head_size=8):
+    """Header line, column titles and rows of tiles. Returns height."""
+    total_w = sum(w for _, w, _ in heads) + sum(margins)
+    b.s.items.append(Rect(x, y, total_w, 1))
+    cx = x
+    head_y = y + 1 + 9
+    for (title, w, al), mg in zip(heads, margins):
+        cx += mg
+        b.text(cx + (w + 1.8 if al == "right" else 0), head_y + head_size * 0.85, title, head_size,
+               align="right" if al == "right" else "left")
+        cx += w
+    th = b.st[style][1]
+    ry = head_y + head_size * 1.25 + 9
+    rows = list(m.rows)[:rows_n]
+    while len(rows) < rows_n:
+        rows.append(("",) * len(spec))
+    for ri, row in enumerate(rows):
+        cx = x
+        for ci, ((n, right), mg) in enumerate(zip(spec, margins)):
+            cx += mg
+            txt = str(row[ci] if ci < len(row) else "")
+            if ci == 0:
+                txt = txt.replace(" ", "")
+            if ci == 1:
+                from .names import short_city
+                txt = short_city(txt)
+            txt = txt[:n]
+            b.tiles(f"row{ri}c{ci}", cx, ry, txt, style, 2, color=YELLOW if ci == 0 else WHITE,
+                    count=n, align="right" if right else "left")
+            cx += b.group_w(style, n, 2)
+        ry += th + 9
+    return ry - 9 - y
+
+
+def _header(b: Builder, m, W, pad, settings_name, coords, portrait=False):
+    top = 26
+    if portrait:
+        b.text(pad, top + 10, "OVERHEAD", 13, "semibold", 0.34)
+        b.text(pad, top + 27, f"{settings_name} · {coords}", 9)
+        if m.kind == "clear":
+            b.text(W - pad + 4.4, top + 10, m.temp.replace("-", "−"), 13, "semibold", 0.34, align="right")
+        elif m.kind != "clock":
+            b.text(W - pad + 4.4, top + 10, m.clock, 13, "semibold", 0.34, align="right")
+        if m.kind != "clock":
+            b.text(W - pad + 2, top + 27, m.date, 9, align="right")
+        return 30
+    b.text(pad, top + 10, "OVERHEAD", 13, "semibold", 0.34)
+    ow = b.width("OVERHEAD", 13, "semibold", 0.34)
+    if m.kind == "clock":
+        b.text(W - pad + 2, top + 10, f"{settings_name} · {coords}", 9, align="right")
+        return 14
+    b.text(pad + ow + 14, top + 10, f"{settings_name} · {coords}", 9)
+    x = W - pad
+    if m.kind == "clear":
+        x -= b.text(x + 2, top + 10, m.date, 9, align="right") + 14
+        b.text(x + 4.4, top + 10, m.temp.replace("-", "−"), 13, "semibold", 0.34, align="right")
+    else:
+        x -= b.text(x + 4.4, top + 10, m.clock, 13, "semibold", 0.34, align="right") + 14
+        b.text(x + 2, top + 10, m.date, 9, align="right")
+    return 14
+
+
+def _footer(b: Builder, m, W, H, pad, center_text=None):
+    y = H - 22 - 2
+    if center_text:
+        b.text(W / 2, y, center_text, 9, tracking=0.3, align="center")
+        return
+    b.text(pad, y, m.footer_left, 9)
+    b.text(W - pad + 2, y, m.footer_right, 9, color=m.footer_colour or WHITE, align="right")
+
+
+def coords_text(lat, lon):
+    return f"{abs(lat):.2f}° {'N' if lat >= 0 else 'S'} {abs(lon):.2f}° {'W' if lon < 0 else 'E'}"
+
+
+# ----------------------------------------------------------------------------- landscape
+def landscape(m, measure, name, coords) -> Scene:
+    W, H, pad = 800, 500, 28
+    sc = Scene(W, H, dim=m.dim)
+    b = Builder(sc, measure, TILES_L)
+    if m.kind == "clock":
+        return _clock(b, m, W, H, pad, name, coords, portrait=False)
+    _header(b, m, W, pad, name, coords)
+    raw = m.kind == "clear"
+    route_h = 66 if m.route else 56
+    table_h = 1 + 9 + 10 + 3 * (9 + 28)
+    heights = [14, 122, route_h, table_h, 11]
+    gap = (H - 26 - 22 - sum(heights)) / 4
+    y_sec = 26 + 14 + gap
+    # left column
+    _status(b, m, pad, y_sec + 6)
+    if raw:
+        b.tiles("lead", pad, y_sec + 22, m.clock, "clk", 5)
+    else:
+        b.tiles("lead", pad, y_sec + 22, m.flight, "fx", 4, color=YELLOW)
+        b.tiles("second", pad, y_sec + 68, m.aircraft.upper()[:10], "b10", 4)
+    # right column
+    rx = W - pad - 262
+    title = "Today so far" if raw else ("Flight type & conditions" if not m.route else "Destination & flight conditions")
+    b.text(rx, y_sec + 9, title, 9, tracking=0.18)
+    if raw:
+        b.tiles("dest", rx, y_sec + 22, m.stat, "dx", 2, yellow_to=m.stat.find(" "))
+    else:
+        from .names import short_city
+        b.tiles("dest", rx, y_sec + 22, short_city(m.dest), "dx", 2)
+    style, lsize = ("wx", 9) if raw else ("wl", 10)
+    cells = m.readout
+    widths = []
+    for t, v, d in cells:
+        lw = b.width(t.upper(), lsize, tracking=0.18) + (14 if d else 0)
+        widths.append(max(lw, b.group_w(style, len(v), 2)))
+    space = (262 - sum(widths)) / max(1, len(cells) - 1)
+    cell_h = 12 + (8 if lsize >= 10 else 6) + TILES_L[style][1]
+    cx = rx
+    for (t, v, d), w in zip(cells, widths):
+        _readout_cell(b, cx, y_sec + 122 - cell_h, t, v, d, style, lsize, m.highlight)
+        cx += w + space
+    # route, table, footer
+    y_route = y_sec + 122 + gap
+    _route(b, m, pad, W - pad, y_route, "ac", 54, 30, route_h)
+    y_tab = y_route + route_h + gap
+    if raw:
+        heads = [("Flight", 136, "left"), ("To", 228, "left"), ("Type", 90, "left"), ("Seen", 136, "right"), ("Closest nm", 90, "right")]
+        spec = [(6, False), (10, False), (4, False), (6, True), (4, True)]
+    else:
+        heads = [("Flight", 136, "left"), ("To", 228, "left"), ("Type", 90, "left"), ("Altitude ft", 136, "right"), ("Dist nm", 90, "right")]
+        spec = [(6, False), (10, False), (4, False), (6, True), (4, True)]
+    _table(b, m, pad, y_tab, heads, [0, 16, 16, 16, 16], spec, "tw", 3)
+    _footer(b, m, W, H, pad)
+    return sc
+
+
+# ----------------------------------------------------------------------------- portrait
+def portrait(m, measure, name, coords) -> Scene:
+    W, H, pad = 500, 800, 28
+    sc = Scene(W, H, dim=m.dim)
+    b = Builder(sc, measure, TILES_P)
+    if m.kind == "clock":
+        return _clock(b, m, W, H, pad, name, coords, portrait=True)
+    _header(b, m, W, pad, name, coords, portrait=True)
+    raw = m.kind == "clear"
+    hero_h = 12 + 10 + 100 + 26 + 12 + 10 + 44 if raw else 12 + 10 + 48 + 10 + 54
+    route_h = 80 if m.route else 56
+    cell_h = 12 + 8 + 31
+    cond_h = 10 + 16 + cell_h * 2 + 22
+    table_h = 1 + 9 + 10 + 4 * (9 + 20)
+    group_h = cond_h + 26 + table_h
+    heights = [30, hero_h, route_h, group_h, 11]
+    gap = (H - 26 - 22 - sum(heights)) / 4
+    y = 26 + 30 + gap
+    cxm = W / 2
+    _status(b, m, cxm, y + 6, align="center")
+    if raw:
+        w = b.group_w("clk", len(m.clock), 5)
+        b.tiles("lead", cxm - w / 2, y + 22, m.clock, "clk", 5)
+        yy = y + 22 + 100 + 26
+        b.text(cxm, yy + 9, "Today so far", 9, tracking=0.18, align="center")
+        w = b.group_w("dx", len(m.stat), 3)
+        b.tiles("dest", cxm - w / 2, yy + 22, m.stat, "dx", 3, yellow_to=m.stat.find(" "))
+    else:
+        w = b.group_w("fx", len(m.flight), 4)
+        b.tiles("lead", cxm - w / 2, y + 22, m.flight, "fx", 4, color=YELLOW)
+        w = b.group_w("b10", 10, 4)
+        b.tiles("second", cxm - w / 2, y + 22 + 48 + 10, m.aircraft.upper()[:10], "b10", 4, count=10, align="center")
+    y_route = y + hero_h + gap
+    _route(b, m, pad, W - pad, y_route, "ac", 62, 33, route_h)
+    y_g = y_route + route_h + gap
+    b.text(cxm, y_g + 8, "Today’s highlights" if raw else "Flight conditions", 10, tracking=0.22, align="center")
+    yc = y_g + 10 + 16
+    for row in (m.readout, m.readout2):
+        if raw and len(row) == 2 or len(row) != 3:
+            widths = [_cell_w(b, t, v, d, "wl", 10) for t, v, d in row]
+            total = sum(widths) + 28 * (len(row) - 1)
+            cx = cxm - total / 2
+            for (t, v, d), w in zip(row, widths):
+                _readout_cell(b, cx, yc, t, v, d, "wl", 10, m.highlight, align="center")
+                cx += w + 28
+        else:
+            colw = (420 - 24) / 3
+            gx = cxm - 210
+            for i, (t, v, d) in enumerate(row):
+                w = _cell_w(b, t, v, d, "wl", 10)
+                _readout_cell(b, gx + i * (colw + 12) + (colw - w) / 2, yc, t, v, d, "wl", 10, m.highlight, align="center")
+        yc += cell_h + 22
+    y_tab = y_g + cond_h + 26
+    if raw:
+        heads = [("Flight", 94, "left"), ("To", 158, "left"), ("Type", 62, "left"), ("Seen", 78, "right")]
+        spec = [(6, False), (10, False), (4, False), (5, True)]
+    else:
+        heads = [("Flight", 94, "left"), ("To", 158, "left"), ("Type", 62, "left"), ("Alt ft", 94, "right")]
+        spec = [(6, False), (10, False), (4, False), (6, True)]
+    _table(b, m, pad, y_tab, heads, [0, 12, 12, 12], spec, "tw", 4)
+    _footer(b, m, W, H, pad)
+    return sc
+
+
+def _cell_w(b, t, v, d, style, size):
+    return max(b.width(t.upper(), size, tracking=0.18) + (14 if d else 0), b.group_w(style, len(v), 2))
+
+
+# ----------------------------------------------------------------------------- clock mode
+def _clock(b: Builder, m, W, H, pad, name, coords, portrait):
+    _header(b, m, W, pad, name, coords, portrait=portrait)
+    cxm = W / 2
+    cw = b.group_w("ck", 5, 6 if portrait else 8)
+    ch = b.st["ck"][1]
+    temp = m.temp.replace("-", "-")
+    if portrait:
+        block = ch + 44 + 22 + 42 + 44 + 22 + 42
+        y = (H - block) / 2
+        b.tiles("clock", cxm - cw / 2, y, m.clock, "ck", 6)
+        y += ch + 44
+        b.text(cxm, y + 9, "Date", 10, align="center")
+        w = b.group_w("dt", 10, 3)
+        b.tiles("date", cxm - w / 2, y + 22, m.date_tiles, "dt", 3, count=10)
+        y += 22 + 42 + 44
+        b.text(cxm, y + 9, f"{name} now", 10, align="center")
+        w = b.group_w("dt", 5, 3)
+        b.tiles("temp", cxm - w / 2, y + 22, temp, "dt", 3, count=5, align="right")
+    else:
+        block = ch + 34 + 22 + 42
+        y = (H - block) / 2 - 6
+        b.tiles("clock", cxm - cw / 2, y, m.clock, "ck", 8)
+        y += ch + 34
+        wd, wt = b.group_w("dt", 10, 3), b.group_w("dt", 5, 3)
+        x = cxm - (wd + 40 + wt) / 2
+        b.text(x + wd / 2, y + 9, "Date", 10, align="center")
+        b.tiles("date", x, y + 22, m.date_tiles, "dt", 3, count=10)
+        x2 = x + wd + 40
+        b.text(x2 + wt / 2, y + 9, f"{name} now", 10, align="center")
+        b.tiles("temp", x2, y + 22, temp, "dt", 3, count=5, align="right")
+    _footer(b, m, W, H, pad, center_text=m.notice or "Clock mode")
+    return b.s

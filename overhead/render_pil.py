@@ -1,0 +1,152 @@
+"""Drawing with Pillow: fonts, the static board, tile faces and flap frames.
+
+Pillow does all the detailed drawing (it's exact and works the same on a Mac and the Pi).
+The Pi's display code only copies these small pictures to the screen, which keeps it fast.
+"""
+from __future__ import annotations
+
+import functools
+import pathlib
+
+from PIL import Image, ImageDraw, ImageFont
+
+from . import config
+from .layout import Dashed, Dot, Plane, Rect, Scene, Text, Tile, TILE_BG
+
+FONT_DIR = config.ROOT / "fonts"
+FONT_FILES = {
+    "tile": ["BarlowCondensed-SemiBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"],
+    "medium": ["Inter-Medium.ttf", "Inter-Medium.otf", "/usr/share/fonts/opentype/inter/Inter-Medium.otf"],
+    "semibold": ["Inter-SemiBold.ttf", "Inter-SemiBold.otf", "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"],
+}
+# plane icon (Material 'flight', turned to point right), 24 x 24 units
+PLANE = [(21, 16), (21, 14), (13, 9), (13, 3.5), (12.5, 2.2), (11.5, 2), (10.5, 2.2), (10, 3.5), (10, 9), (2, 14),
+         (2, 16), (10, 13.5), (10, 19), (8, 20.5), (8, 22), (11.5, 21), (15, 22), (15, 20.5), (13, 19), (13, 13.5)]
+PLANE = [(24 - y, x) for x, y in PLANE]
+
+
+def _font_path(kind: str) -> str:
+    for name in FONT_FILES[kind]:
+        p = pathlib.Path(name) if name.startswith("/") else FONT_DIR / name
+        if p.exists():
+            return str(p)
+    raise FileNotFoundError(f"No font for {kind}: run fonts/get-fonts.sh")
+
+
+@functools.lru_cache(maxsize=256)
+def font(kind: str, px: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(_font_path(kind), max(1, px))
+
+
+def rgb(hex_colour: str, dim: float = 1.0) -> tuple[int, int, int]:
+    h = hex_colour.lstrip("#")
+    return tuple(int(int(h[i:i + 2], 16) * dim) for i in (0, 2, 4))
+
+
+def measure(text: str, size: float, weight: str = "medium", tracking: float = 0.22) -> float:
+    """Width in design px (measured at 10x for accuracy)."""
+    f = font(weight, int(round(size * 10)))
+    return (sum(f.getlength(ch) for ch in text) / 10) + len(text) * tracking * size
+
+
+class Painter:
+    def __init__(self, scale: float):
+        self.k = scale
+
+    # --- static layer -----------------------------------------------------
+    def background(self, sc: Scene) -> Image.Image:
+        k = self.k
+        img = Image.new("RGB", (round(sc.width * k), round(sc.height * k)), (0, 0, 0))
+        d = ImageDraw.Draw(img)
+        for it in sc.items:
+            if isinstance(it, Text):
+                self._text(d, it, sc.dim)
+            elif isinstance(it, Rect):
+                d.rectangle([it.x * k, it.y * k, (it.x + it.w) * k - 1, (it.y + it.h) * k - 1], fill=rgb(it.color, sc.dim))
+            elif isinstance(it, Dashed):
+                x, y = it.x1, it.y
+                while x < it.x2:
+                    x2 = min(it.x2, x + it.dash)
+                    d.rectangle([x * k, (y - 0.5) * k, x2 * k - 1, (y + 0.5) * k - 1], fill=rgb(it.color, sc.dim))
+                    x += it.dash + it.gap
+            elif isinstance(it, Dot):
+                d.ellipse([(it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k], fill=rgb(it.color, sc.dim))
+            elif isinstance(it, Plane):
+                r = it.size / 2
+                d.ellipse([(it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k], fill=(0, 0, 0))
+                s = it.size / 24
+                pts = [((it.cx - r + x * s) * k, (it.cy - r + y * s) * k) for x, y in PLANE]
+                d.polygon(pts, fill=rgb(it.color, sc.dim))
+        return img
+
+    def _text(self, d: ImageDraw.ImageDraw, t: Text, dim: float) -> None:
+        k = self.k
+        f = font(t.weight, int(round(t.size * k)))
+        track = t.tracking * t.size * k
+        width = sum(f.getlength(ch) for ch in t.text) + track * len(t.text)
+        x = t.x * k
+        if t.align == "right":
+            x -= width
+        elif t.align == "center":
+            x -= width / 2 - track / 2
+        y = t.y * k
+        col = rgb(t.color, dim)
+        for ch in t.text:
+            d.text((x, y), ch, font=f, fill=col, anchor="ls")
+            x += f.getlength(ch) + track
+
+    # --- tiles ---------------------------------------------------------------
+    def tile_size(self, t: Tile) -> tuple[int, int]:
+        return round(t.w * self.k), round(t.h * self.k)
+
+    @functools.lru_cache(maxsize=2048)
+    def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple) -> Image.Image:
+        img = Image.new("RGB", (w, h), (0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=TILE_BG_RGB)
+        if ch.strip():
+            d.text((w / 2, h / 2), ch, font=font("tile", font_px), fill=colour, anchor="mm")
+        return img
+
+    def face(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
+        w, h = self.tile_size(t)
+        return self._face(w, h, max(1, round(t.radius * self.k)), round(t.font * self.k), ch if ch is not None else t.char,
+                          rgb(t.color, dim))
+
+    def flap_frame(self, t: Tile, cur: str, nxt: str, q: float, dim: float = 1.0) -> Image.Image:
+        """One animation frame of a flap turning from `cur` to `nxt`; q runs 0..1."""
+        a, b = self.face(t, cur, dim), self.face(t, nxt, dim)
+        w, h = a.size
+        mid = h // 2
+        out = Image.new("RGB", (w, h))
+        out.paste(b.crop((0, 0, w, mid)), (0, 0))              # new top, revealed behind the falling flap
+        out.paste(a.crop((0, mid, w, h)), (0, mid))            # old bottom, until the new flap lands
+        if q < 0.5:                                            # old top half folds down to the hinge
+            fh = max(1, round(mid * (1 - (q / 0.5) ** 2)))
+            out.paste(a.crop((0, 0, w, mid)).resize((w, fh)), (0, mid - fh))
+        else:                                                  # new bottom half swings down from the hinge
+            fh = max(1, round((h - mid) * (1 - (1 - (q - 0.5) / 0.5) ** 2)))
+            out.paste(b.crop((0, mid, w, h)).resize((w, fh)), (0, mid))
+        self.hinge(out)
+        return out
+
+    def hinge(self, img: Image.Image) -> None:
+        w, h = img.size
+        th = max(1, round(self.k))
+        ImageDraw.Draw(img).rectangle([0, h // 2 - th // 2, w - 1, h // 2 - th // 2 + th - 1], fill=(0, 0, 0))
+
+    def tile_still(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
+        img = self.face(t, ch, dim).copy()
+        self.hinge(img)
+        return img
+
+    # --- whole frame (screenshots and tests) ---------------------------------------
+    def frame(self, sc: Scene, chars: dict | None = None) -> Image.Image:
+        img = self.background(sc)
+        for t in sc.tiles:
+            ch = (chars or {}).get(t.key, t.char)
+            img.paste(self.tile_still(t, ch, sc.dim), (round(t.x * self.k), round(t.y * self.k)))
+        return img
+
+
+TILE_BG_RGB = rgb(TILE_BG)

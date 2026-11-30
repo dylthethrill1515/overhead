@@ -1,0 +1,165 @@
+"""Main loop: data thread + screen loop."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import threading
+import time
+
+from . import brain, config, demo, layout, render_pil
+from .sources import FlightFeed, RouteCache, WeatherFeed
+from .stats import Stats
+
+log = logging.getLogger("overhead")
+
+
+class Data:
+    """Fetches flights every few seconds and weather every 10 minutes, in the background."""
+
+    def __init__(self, s: config.Settings, use_demo: bool):
+        self.s, self.demo = s, use_demo
+        self.lock = threading.Lock()
+        self.planes: list = []
+        self.ok_at = 0.0
+        self.version = 0
+        if use_demo:
+            self.routes, self.wx = demo.DemoRoutes(), demo.weather()
+            self.scenes = list(demo.SCENARIOS)
+            self.planes, self.ok_at = demo.SCENARIOS["busy"], time.time()
+        else:
+            self.feed, self.routes, self.wxfeed = FlightFeed(s), RouteCache(s), WeatherFeed(s)
+            self.wx = self.wxfeed.last
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        wx_at, i = 0.0, 0
+        while True:
+            if self.demo:
+                time.sleep(12)
+                i = (i + 1) % len(self.scenes)
+                with self.lock:
+                    self.planes, self.ok_at = demo.SCENARIOS[self.scenes[i]], time.time()
+                    self.version += 1
+                continue
+            planes = self.feed.fetch()
+            if planes is not None:
+                for a in planes:
+                    self.routes.lookup(a.callsign)
+                with self.lock:
+                    self.planes, self.ok_at = planes, self.feed.last_ok
+                    self.version += 1
+            if time.time() - wx_at > 600:
+                self.wx = self.wxfeed.fetch()
+                wx_at = time.time()
+            self.routes.save()
+            time.sleep(self.s.poll_seconds)
+
+
+def load_ui_state() -> dict:
+    try:
+        return json.loads((config.STATE_DIR / "ui.json").read_text())
+    except Exception:
+        return {}
+
+
+def save_ui_state(state: dict) -> None:
+    config.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    (config.STATE_DIR / "ui.json").write_text(json.dumps(state))
+
+
+def make_scene(model, orientation: str, s: config.Settings):
+    coords = layout.coords_text(s.lat, s.lon)
+    fn = layout.portrait if orientation == "portrait" else layout.landscape
+    return fn(model, render_pil.measure, s.name, coords)
+
+
+def run(args) -> None:
+    import pygame
+    from .display import Display
+    from .remote import Remote
+
+    s = config.load()
+    stats = Stats()
+    if args.demo:
+        demo.seed_stats(stats)
+    data = Data(s, args.demo)
+    br = brain.Brain(s, stats)
+    ui = load_ui_state()
+    orientation = ui.get("orientation", s.orientation)
+    disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
+    remote = Remote()
+    built_at, seen_version, minute = 0.0, -1, ""
+    override_until = 0.0
+    clock = pygame.time.Clock()
+    while True:
+        now = time.time()
+        actions = remote.poll()
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
+                stats.maybe_save(force=True)
+                return
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_o:
+                actions.append("orientation")
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_c:
+                actions.append("clock")
+        for act in actions:
+            if act == "orientation":
+                orientation = "portrait" if orientation == "landscape" else "landscape"
+                ui["orientation"] = orientation
+                save_ui_state(ui)
+                built_at = 0
+                disp.scene = None
+            elif act == "clock":
+                showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
+                br.clock_override = not showing_clock
+                override_until = now + 3600
+                built_at = 0
+        if br.clock_override is not None and now > override_until:
+            br.clock_override = None
+        cur_minute = time.strftime("%H:%M")
+        if data.version != seen_version or cur_minute != minute or now - built_at > 10:
+            with data.lock:
+                planes, ok_at, seen_version = list(data.planes), data.ok_at, data.version
+            model = br.build(planes, data.routes, data.wx, ok_at, now)
+            disp.show(make_scene(model, orientation, s), now)
+            built_at, minute = now, cur_minute
+            stats.maybe_save()
+        disp.tick(now)
+        clock.tick(30 if disp.anim.busy else 5)
+
+
+def screenshots(out: str) -> None:
+    """Saves PNGs of every demo screen in both orientations (no screen needed)."""
+    import pathlib
+    import datetime as dt
+    s = config.load()
+    outp = pathlib.Path(out)
+    outp.mkdir(parents=True, exist_ok=True)
+    stats = Stats.__new__(Stats)
+    stats.day, stats.seen, stats.saved_at, stats.path = dt.date.today().isoformat(), {}, time.time(), outp / "_stats.json"
+    demo.seed_stats(stats)
+    routes, wx = demo.DemoRoutes(), demo.weather()
+    local = dt.datetime.now().astimezone().replace(hour=14, minute=55)
+    for name, planes in list(demo.SCENARIOS.items()) + [("clock", None)]:
+        for orient, (W, H) in (("landscape", (1920, 1200)), ("portrait", (1200, 1920))):
+            br = brain.Brain(s, stats)
+            if name == "clock":
+                br.clock_override = True
+            model = br.build(planes or [], routes, wx, time.time(), local=local)
+            sc = make_scene(model, orient, s)
+            p = render_pil.Painter(min(W / sc.width, H / sc.height))
+            p.frame(sc).save(outp / f"{orient}-{name}.png")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="overhead", description="Overhead split-flap flight board")
+    ap.add_argument("--preview", action="store_true", help="run in a window (for a Mac or PC)")
+    ap.add_argument("--demo", action="store_true", help="use made-up planes instead of live data")
+    ap.add_argument("--screenshots", metavar="FOLDER", help="save pictures of every screen and exit")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    if args.screenshots:
+        screenshots(args.screenshots)
+    else:
+        run(args)
