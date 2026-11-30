@@ -68,6 +68,9 @@ printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=20M\n' | sudo tee /etc/system
 # The board owns the screen: no login prompt drawn over it (Ctrl+Alt+F2 still gives a login if ever needed)
 sudo systemctl disable getty@tty1.service 2>/dev/null || true
 
+# Native 1920x1200 in full colour
+bash scripts/set-resolution.sh 1200 >/dev/null
+
 sudo systemctl daemon-reload
 sudo systemctl enable overhead.service overhead-wifi.service
 say "Done. Restart with:  sudo reboot"

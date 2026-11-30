@@ -49,6 +49,27 @@ def measure(text: str, size: float, weight: str = "medium", tracking: float = 0.
     return (sum(f.getlength(ch) for ch in text) / 10) + len(text) * tracking * size
 
 
+SS = 4  # supersampling for smooth round edges (PIL draws circles and shapes without anti-aliasing)
+
+
+@functools.lru_cache(maxsize=256)
+def _round_mask(w: int, h: int, radius: int) -> Image.Image:
+    big = Image.new("L", (w * SS, h * SS), 0)
+    ImageDraw.Draw(big).rounded_rectangle([0, 0, w * SS - 1, h * SS - 1], radius=radius * SS, fill=255)
+    return big.reduce(SS)
+
+
+def _smooth(img: Image.Image, box: tuple, colour: tuple, draw) -> None:
+    """Draw a shape anti-aliased: draw(d, ox, oy, s) paints white on a 4x mask; the result is pasted in colour."""
+    x0, y0 = int(box[0]) - 1, int(box[1]) - 1
+    x1, y1 = int(box[2]) + 2, int(box[3]) + 2
+    w, h = x1 - x0, y1 - y0
+    big = Image.new("L", (w * SS, h * SS), 0)
+    draw(ImageDraw.Draw(big), x0, y0, SS)
+    mask = big.reduce(SS)
+    img.paste(Image.new("RGB", (w, h), colour), (x0, y0), mask)
+
+
 class Painter:
     def __init__(self, scale: float):
         self.k = scale
@@ -70,13 +91,17 @@ class Painter:
                     d.rectangle([x * k, (y - 0.5) * k, x2 * k - 1, (y + 0.5) * k - 1], fill=rgb(it.color, sc.dim))
                     x += it.dash + it.gap
             elif isinstance(it, Dot):
-                d.ellipse([(it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k], fill=rgb(it.color, sc.dim))
+                box = ((it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k)
+                _smooth(img, box, rgb(it.color, sc.dim),
+                        lambda dd, ox, oy, s, b=box: dd.ellipse([(b[0] - ox) * s, (b[1] - oy) * s, (b[2] - ox) * s, (b[3] - oy) * s], fill=255))
             elif isinstance(it, Plane):
                 r = it.size / 2
-                d.ellipse([(it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k], fill=(0, 0, 0))
+                box = ((it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k)
+                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=(0, 0, 0))
                 s = it.size / 24
                 pts = [((it.cx - r + x * s) * k, (it.cy - r + y * s) * k) for x, y in PLANE]
-                d.polygon(pts, fill=rgb(it.color, sc.dim))
+                _smooth(img, box, rgb(it.color, sc.dim),
+                        lambda dd, ox, oy, ss, p=pts: dd.polygon([((x - ox) * ss, (y - oy) * ss) for x, y in p], fill=255))
         return img
 
     def _text(self, d: ImageDraw.ImageDraw, t: Text, dim: float) -> None:
@@ -102,8 +127,8 @@ class Painter:
     @functools.lru_cache(maxsize=2048)
     def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple) -> Image.Image:
         img = Image.new("RGB", (w, h), (0, 0, 0))
+        img.paste(Image.new("RGB", (w, h), TILE_BG_RGB), (0, 0), _round_mask(w, h, radius))
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=TILE_BG_RGB)
         if ch.strip():
             d.text((w / 2, h / 2), ch, font=font("tile", font_px), fill=colour, anchor="mm")
         return img
