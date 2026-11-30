@@ -9,7 +9,7 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 say "Installing system packages (a few minutes)"
 sudo apt-get update -qq
-sudo apt-get install -y -qq python3-pygame python3-requests python3-evdev python3-pil git curl network-manager
+sudo apt-get install -y -qq python3-pygame python3-requests python3-evdev python3-pil git curl network-manager libgl1-mesa-dri libegl-mesa0 libgbm1
 
 say "Getting fonts"
 bash fonts/get-fonts.sh
@@ -64,6 +64,9 @@ CMD=/boot/firmware/cmdline.txt
 grep -q "consoleblank=0" "$CMD" || sudo sed -i '1 s/$/ consoleblank=0 vt.global_cursor_default=0 quiet/' "$CMD"
 sudo mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=20M\n' | sudo tee /etc/systemd/journald.conf.d/overhead.conf >/dev/null
+
+# The board owns the screen: no login prompt drawn over it (Ctrl+Alt+F2 still gives a login if ever needed)
+sudo systemctl disable getty@tty1.service 2>/dev/null || true
 
 sudo systemctl daemon-reload
 sudo systemctl enable overhead.service overhead-wifi.service

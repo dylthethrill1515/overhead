@@ -12,12 +12,59 @@ from .render_pil import Painter
 Q_STEPS = 10  # flap positions per flip (cached, so repeated letters cost nothing)
 
 
-def _to_surface(img: Image.Image) -> pygame.Surface:
-    return pygame.image.frombuffer(img.tobytes(), img.size, "RGB").convert()
+def _to_surface(img: Image.Image, fmt: pygame.Surface | None = None) -> pygame.Surface:
+    surf = pygame.image.frombuffer(img.tobytes(), img.size, "RGB")
+    return surf.convert(fmt) if fmt is not None else surf.convert()
+
+
+class FrameBuffer:
+    """Writes straight to /dev/fb0. Used when the Pi's graphics stack (EGL) won't start for pygame."""
+
+    def __init__(self, dev: str = "/dev/fb0"):
+        import mmap
+        name = os.path.basename(dev)
+        sysfs = f"/sys/class/graphics/{name}"
+        def read(f):
+            with open(f"{sysfs}/{f}") as fh:
+                return fh.read().strip()
+        self.w, self.h = (int(v) for v in read("virtual_size").split(","))
+        self.bpp = int(read("bits_per_pixel"))
+        self.stride = int(read("stride"))
+        self.fd = os.open(dev, os.O_RDWR)
+        self.mm = mmap.mmap(self.fd, self.stride * self.h)
+
+    def surface(self) -> pygame.Surface:
+        if self.bpp == 16:
+            return pygame.Surface((self.w, self.h), 0, 16, (0xF800, 0x07E0, 0x001F, 0))
+        return pygame.Surface((self.w, self.h), 0, 32, (0xFF0000, 0x00FF00, 0x0000FF, 0))
+
+    def push(self, surf: pygame.Surface, rects=None) -> None:
+        bpp = surf.get_bytesize()
+        pitch = surf.get_pitch()
+        buf = memoryview(surf.get_buffer())
+        try:
+            if rects is None:
+                rects = [pygame.Rect(0, 0, self.w, self.h)]
+            for r in rects:
+                r = r.clip(pygame.Rect(0, 0, self.w, self.h))
+                if r.width <= 0 or r.height <= 0:
+                    continue
+                n = r.width * bpp
+                if r.x == 0 and r.width == self.w and pitch == self.stride:
+                    a, b = r.y * pitch, (r.y + r.height) * pitch
+                    self.mm[a:b] = buf[a:b]
+                    continue
+                for y in range(r.y, r.y + r.height):
+                    s = y * pitch + r.x * bpp
+                    f = y * self.stride + r.x * bpp
+                    self.mm[f:f + n] = buf[s:s + n]
+        finally:
+            buf.release()
 
 
 class Display:
     def __init__(self, windowed: tuple[int, int] | None = None, portrait_rotation: int = 90):
+        self.fb = None
         if not windowed:
             os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
         pygame.display.init()
@@ -26,7 +73,18 @@ class Display:
             self.screen = pygame.display.set_mode(windowed)
             pygame.display.set_caption("Overhead — preview (o: orientation, c: clock, q: quit)")
         else:
-            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            try:
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            except pygame.error as err:
+                # Raspberry Pi OS Lite sometimes can't start EGL for SDL: draw to the framebuffer instead.
+                print(f"Screen via SDL failed ({err}); using /dev/fb0", flush=True)
+                pygame.display.quit()
+                os.environ["SDL_VIDEODRIVER"] = "dummy"
+                pygame.display.init()
+                pygame.display.set_mode((1, 1))
+                self.fb = FrameBuffer()
+                self.screen = self.fb.surface()
+                print(f"Framebuffer {self.fb.w}x{self.fb.h} at {self.fb.bpp} bits", flush=True)
         self.sw, self.sh = self.screen.get_size()
         self.rot = portrait_rotation
         self.portrait = False
@@ -36,6 +94,18 @@ class Display:
         self._cache = {}
         self.ox = self.oy = 0
         self.lw = self.lh = 0
+        self._last_full = 0.0
+
+    def _surf(self, img: Image.Image) -> pygame.Surface:
+        return _to_surface(img, self.screen if self.fb else None)
+
+    def _present(self, rects=None) -> None:
+        if self.fb:
+            self.fb.push(self.screen, rects)
+        elif rects is None:
+            pygame.display.flip()
+        else:
+            pygame.display.update(rects)
 
     # -- geometry ---------------------------------------------------------------
     def _setup(self, scene) -> None:
@@ -73,7 +143,7 @@ class Display:
                 img = self.painter.tile_still(tile, cur, dim)
             else:
                 img = self.painter.flap_frame(tile, cur, nxt, (qi + 0.5) / Q_STEPS, dim)
-            surf = self._cache[key] = self._rotate(_to_surface(img))
+            surf = self._cache[key] = self._rotate(self._surf(img))
         return surf
 
     # -- scenes -----------------------------------------------------------------------
@@ -92,12 +162,13 @@ class Display:
 
     def _paint_all(self, now: float) -> None:
         sc = self.scene
-        bg = _to_surface(self.painter.background(sc))
+        bg = self._surf(self.painter.background(sc))
         self.screen.fill((0, 0, 0))
         self.screen.blit(self._rotate(bg), self._place(0, 0, bg.get_width(), bg.get_height()))
         for t in sc.tiles:
             self._draw_tile(t, now, force=True)
-        pygame.display.flip()
+        self._present()
+        self._last_full = now
 
     def _draw_tile(self, t, now: float, force: bool = False):
         st = self.anim.state(t.key, now)
@@ -121,8 +192,11 @@ class Display:
         return pygame.Rect(pos, surf.get_size())
 
     def tick(self, now: float) -> None:
+        if self.fb and self.scene and now - self._last_full > 60:
+            self._present()          # repaint everything once a minute, in case console text drew over it
+            self._last_full = now
         if not self.scene or not self.anim.busy:
             return
         rects = [r for r in (self._draw_tile(t, now) for t in self.scene.tiles) if r]
         if rects:
-            pygame.display.update(rects)
+            self._present(rects)
