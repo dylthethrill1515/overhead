@@ -44,8 +44,7 @@ class Data:
                 continue
             planes = self.feed.fetch()
             if planes is not None:
-                for a in planes:
-                    self.routes.lookup(a.callsign)
+                self.routes.lookup_many(planes)
                 with self.lock:
                     self.planes, self.ok_at = planes, self.feed.last_ok
                     self.version += 1

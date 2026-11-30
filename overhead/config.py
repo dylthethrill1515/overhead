@@ -37,6 +37,7 @@ class Settings:
     feed_primary: str = ""
     feed_backup: str = ""
     feed_routes: str = ""
+    feed_routeset: str = "https://api.adsb.lol/api/0/routeset"
     feed_metar: str = ""
     poll_seconds: float = 10
 
@@ -67,6 +68,7 @@ def load(path: pathlib.Path | None = None) -> Settings:
     s.feed_primary = feeds.get("primary", "")
     s.feed_backup = feeds.get("backup", "")
     s.feed_routes = feeds.get("routes", "")
+    s.feed_routeset = feeds.get("routeset", s.feed_routeset)
     s.feed_metar = feeds.get("metar", "")
     s.poll_seconds = float(feeds.get("poll_seconds", s.poll_seconds))
     return s

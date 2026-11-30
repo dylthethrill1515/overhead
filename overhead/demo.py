@@ -44,6 +44,9 @@ class DemoRoutes:
 
     lookup = get
 
+    def lookup_many(self, planes):
+        pass
+
     def save(self):
         pass
 

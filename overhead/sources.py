@@ -103,52 +103,158 @@ class FlightFeed:
 
 
 class RouteCache:
-    """Origin/destination per callsign, cached on disk for a day (few writes)."""
+    """Origin/destination per callsign, cached on disk (few memory-card writes).
 
-    TTL = 24 * 3600
+    1. adsb.lol routeset (batched, sends each plane's position so it can judge plausibility)
+    2. adsbdb, per callsign, for anything adsb.lol didn't answer
+    "No route" is only remembered when a service actually says the callsign is unknown;
+    timeouts, rate limits and server errors are simply retried a couple of minutes later.
+    """
+
+    VERSION = 2
+    TTL_OK = 12 * 3600      # a found route
+    TTL_MULTI = 3600        # a multi-leg route (the leg was chosen from the plane's position)
+    TTL_NONE = 3 * 3600     # both services said "unknown"
+    RETRY = 120             # wait after a failed request
+    BATCH = 50
 
     def __init__(self, s: config.Settings):
         self.s = s
         self.path = config.STATE_DIR / "routes.json"
         self.cache: dict[str, dict] = {}
+        self.retry_at: dict[str, float] = {}
+        self.routeset_pause = 0.0
         self.dirty = False
         try:
-            self.cache = json.loads(self.path.read_text())
+            raw = json.loads(self.path.read_text())
+            # drop entries written by older versions (they cached "no route" for a day after any error)
+            self.cache = {k: v for k, v in raw.items() if isinstance(v, dict) and v.get("v") == self.VERSION}
         except Exception:
             self.cache = {}
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
 
+    # -- reading (never waits on the network) ---------------------------------------
     def get(self, callsign: str) -> Route | None:
-        """Cached answer only (never waits on the network)."""
         hit = self.cache.get(callsign)
         return self._route(hit.get("r")) if hit else None
 
-    def lookup(self, callsign: str) -> Route | None:
-        """Fetch if not cached (used by the background data thread)."""
-        if not callsign or not self.s.feed_routes:
-            return None
+    def _fresh(self, callsign: str, now: float) -> bool:
         hit = self.cache.get(callsign)
-        if hit and time.time() - hit.get("t", 0) < self.TTL:
-            return self._route(hit.get("r"))
+        return bool(hit) and now - hit.get("t", 0) < hit.get("ttl", self.TTL_OK)
+
+    def _store(self, callsign: str, rec: dict | None, ttl: float, now: float) -> None:
+        self.cache[callsign] = {"v": self.VERSION, "t": now, "ttl": ttl, "r": rec}
+        self.retry_at.pop(callsign, None)
+        self.dirty = True
+
+    # -- fetching (background data thread) --------------------------------------------
+    def lookup_many(self, planes: list[Aircraft]) -> None:
+        now = time.time()
+        need: dict[str, Aircraft] = {}
+        for a in planes:
+            cs = a.callsign
+            if cs and cs not in need and not self._fresh(cs, now) and now >= self.retry_at.get(cs, 0):
+                need[cs] = a
+        if not need:
+            return
+        answered = self._routeset(list(need.values()), now)
+        for cs, a in need.items():
+            if cs in answered:
+                continue
+            rec, definitive = self._adsbdb(cs)
+            if rec:
+                self._store(cs, rec, self.TTL_OK, now)
+            elif definitive:
+                self._store(cs, None, self.TTL_NONE, now)
+            else:
+                self.retry_at[cs] = now + self.RETRY
+
+    def lookup(self, callsign: str) -> Route | None:   # kept for compatibility
+        return self.get(callsign)
+
+    def _routeset(self, planes: list[Aircraft], now: float) -> set[str]:
+        """Ask adsb.lol for many callsigns at once. Returns the callsigns it gave a usable route for."""
+        url = self.s.feed_routeset
+        if not url or now < self.routeset_pause:
+            return set()
+        got: set[str] = set()
+        for i in range(0, len(planes), self.BATCH):
+            chunk = planes[i:i + self.BATCH]
+            body = {"planes": [{"callsign": a.callsign, "lat": round(a.lat, 4), "lng": round(a.lon, 4)} for a in chunk]}
+            try:
+                r = self.session.post(url, json=body, timeout=8)
+                if r.status_code not in (200, 201):
+                    raise RuntimeError(f"HTTP {r.status_code}")
+                items = r.json() if r.content else []
+            except Exception as e:
+                log.warning("routeset failed: %s", e)
+                self.routeset_pause = now + self.RETRY
+                return got
+            pos = {a.callsign: (a.lat, a.lon) for a in chunk}
+            for item in items if isinstance(items, list) else []:
+                cs = str(item.get("callsign") or "").strip().upper()
+                if cs not in pos:
+                    continue
+                plausible = item.get("plausible")
+                if plausible is not None and not plausible:
+                    continue          # adsb.lol itself doubts it: let adsbdb try
+                rec, legs = self._pick_leg(item.get("_airports") or [], pos[cs])
+                if rec:
+                    self._store(cs, rec, self.TTL_OK if legs == 1 else self.TTL_MULTI, now)
+                    got.add(cs)
+        return got
+
+    @staticmethod
+    def _pick_leg(airports: list, here: tuple[float, float]) -> tuple[dict | None, int]:
+        aps = []
+        for ap in airports:
+            try:
+                lat, lon = float(ap.get("lat")), float(ap.get("lon"))
+            except (TypeError, ValueError):
+                continue
+            aps.append({"iata": ap.get("iata") or str(ap.get("icao") or "")[1:],
+                        "city": ap.get("location") or ap.get("name") or "", "lat": lat, "lon": lon})
+        if len(aps) < 2:
+            return None, 0
+        legs = list(zip(aps, aps[1:]))
+
+        def detour(leg):
+            o, d = leg
+            return (geo.distance_nm(o["lat"], o["lon"], *here) + geo.distance_nm(*here, d["lat"], d["lon"])
+                    - geo.distance_nm(o["lat"], o["lon"], d["lat"], d["lon"]))
+        o, d = min(legs, key=detour)
+        return {"origin": o, "destination": d}, len(legs)
+
+    def _adsbdb(self, callsign: str) -> tuple[dict | None, bool]:
+        """(route or None, definitive). definitive = the service really said "unknown callsign"."""
+        if not self.s.feed_routes:
+            return None, False
         try:
             r = self.session.get(self.s.feed_routes.format(callsign=callsign), timeout=6)
-            fr = r.json().get("response", {}) if r.status_code == 200 else {}
-            fr = fr.get("flightroute") if isinstance(fr, dict) else None
-            rec = None
-            if fr and fr.get("origin") and fr.get("destination"):
-                rec = {k: self._airport(fr[k]) for k in ("origin", "destination")}
-            self.cache[callsign] = {"t": time.time(), "r": rec}
-            self.dirty = True
-            return self._route(rec)
         except Exception as e:
             log.warning("route lookup %s failed: %s", callsign, e)
-            return None
+            return None, False
+        if r.status_code == 404:
+            return None, True
+        if r.status_code != 200:
+            log.warning("route lookup %s: HTTP %s", callsign, r.status_code)
+            return None, False
+        try:
+            fr = (r.json().get("response") or {}).get("flightroute")
+        except Exception:
+            return None, False
+        if fr and fr.get("origin") and fr.get("destination"):
+            rec = {k: self._airport(fr[k]) for k in ("origin", "destination")}
+            if rec["origin"]["lat"] or rec["origin"]["lon"]:
+                return rec, True
+        return None, True
 
     @staticmethod
     def _airport(a: dict) -> dict:
-        return {"iata": a.get("iata_code") or a.get("icao_code", "")[1:], "city": a.get("municipality") or a.get("name", ""),
-                "lat": a.get("latitude", 0.0), "lon": a.get("longitude", 0.0)}
+        return {"iata": a.get("iata_code") or str(a.get("icao_code") or "")[1:],
+                "city": a.get("municipality") or a.get("name") or "",
+                "lat": float(a.get("latitude") or 0.0), "lon": float(a.get("longitude") or 0.0)}
 
     @staticmethod
     def _route(rec: dict | None) -> Route | None:
@@ -159,8 +265,8 @@ class RouteCache:
     def save(self) -> None:
         if not self.dirty:
             return
-        cutoff = time.time() - self.TTL
-        self.cache = {k: v for k, v in self.cache.items() if v.get("t", 0) > cutoff}
+        now = time.time()
+        self.cache = {k: v for k, v in self.cache.items() if now - v.get("t", 0) < v.get("ttl", self.TTL_OK)}
         config.STATE_DIR.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.cache))
         self.dirty = False
