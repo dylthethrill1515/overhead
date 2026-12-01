@@ -142,13 +142,14 @@ def screenshots(out: str) -> None:
     demo.seed_stats(stats)
     routes, wx = demo.DemoRoutes(), demo.weather()
     local = dt.datetime.now().astimezone().replace(hour=14, minute=55)
-    for name, planes in list(demo.SCENARIOS.items()) + [("clock", None)]:
+    for name, planes in list(demo.SCENARIOS.items()) + [("clock", None), ("night", None)]:
         for orient, (W, H) in (("landscape", (1920, 1200)), ("portrait", (1200, 1920))):
             br = brain.Brain(s, stats)
             br.local = LocalTracker()
             if name == "clock":
                 br.clock_override = True
-            model = br.build(planes or [], routes, wx, time.time(), local=local)
+            when = local.replace(hour=23, minute=30) if name == "night" else local
+            model = br.build(planes or [], routes, wx, time.time(), local=when)
             sc = make_scene(model, orient, s)
             p = render_pil.Painter(min(W / sc.width, H / sc.height))
             p.frame(sc).save(outp / f"{orient}-{name}.png")

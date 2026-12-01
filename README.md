@@ -2,7 +2,7 @@
 
 A split-flap style flight board for a Raspberry Pi Zero 2 W and a 14″ 1920 × 1200 screen.
 It shows the plane overhead, where it's going, the weather at the airport and the other planes in range,
-in landscape or portrait, and switches to a clock when the sky is empty or at night.
+in landscape, and switches to Clock mode when the sky is empty and to Night mode overnight.
 
 ## Try it on a Mac
 
@@ -16,7 +16,7 @@ python -m overhead --preview --demo     # made-up planes
 python -m overhead --preview            # live planes
 ```
 
-In the preview window: **o** = landscape/portrait, **c** = clock on/off, **q** = quit.
+In the preview window: **c** = regular screen / Clock mode, **q** = quit.
 `python -m overhead --screenshots screenshots` saves a picture of every screen.
 
 ## Install on the Pi
@@ -28,10 +28,10 @@ cd overhead
 sudo reboot
 ```
 
-## Remote (8BitDo Micro in keyboard mode, or any Bluetooth keyboard-type remote)
+## Remote (a phone camera clicker such as "AB Shutter3", or an 8BitDo Micro in keyboard mode)
 
-- **Press** any button: landscape ⇄ portrait
-- **Hold** any button for 1 second: clock on/off (returns to automatic after an hour)
+- **Press** any button: switch between the regular screen and Clock mode (returns to automatic after an hour)
+- Pair it once on the Pi: `bluetoothctl`, then `scan on`, wait for its name, `pair XX:XX…`, `trust XX:XX…`, `connect XX:XX…`, `exit`
 
 ## Helpful commands (on the Pi)
 
@@ -55,11 +55,11 @@ night hours, clock timing, emergency squawks and medevac callsigns.
 - Closest plane within 15 nm is "Now overhead"; it stays at least 20 s unless another is clearly closer.
   Emergencies (squawk 7700/7600) take over immediately.
 - The table refreshes once a minute; altitude is rounded to 100 ft.
-- No planes: Clear skies with today's highlights; after 15 minutes, the clock.
-- 23:00–06:00: dimmed clock, but military or emergency traffic wakes the board.
+- No planes: Clear skies with today's highlights; after 15 minutes, Clock mode (date, time, planes so far, top destination, top aircraft).
+- 23:00–06:00: Night mode (dimmed clock, date and temperature), but military or emergency traffic wakes the board.
 - If the feed is late the "Updated" time turns yellow; after 10 minutes it says "Feed offline" in red.
 - If no saved Wi-Fi is found for 2 minutes, a hotspot **Overhead-Setup** (password `overhead`) starts;
-  join it and open http://10.42.0.1 to enter the Wi-Fi details. The clock screen shows these instructions.
+  join it and open http://10.42.0.1 to enter the Wi-Fi details. The Night mode screen shows these instructions.
 
 ## Data
 

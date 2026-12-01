@@ -39,7 +39,7 @@ class Settings:
     feed_routes: str = ""
     feed_routeset: str = "https://api.adsb.lol/api/0/routeset"
     feed_metar: str = ""
-    poll_seconds: float = 10
+    poll_seconds: float = 15
 
 
 def load(path: pathlib.Path | None = None) -> Settings:

@@ -32,8 +32,13 @@ m = b2.build(moved, routes, wx, t0, now=t0 + 61, local=noon); assert m.rows[0][3
 b3 = brain.Brain(s, st)
 m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clear"
 b3.last_plane_at = t0 - 16 * 60
-m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock" and m.dim == 1.0
-m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "clock" and m.dim == 0.25
+m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock" and m.dim == 1.0 and len(m.clock_stats) == 3
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "night" and m.dim == 0.25
+b3.clock_override = False   # remote: regular screen, even at night
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "flight" and m.dim == 1.0
+b3.clock_override = True    # remote: clock mode
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock"
+b3.clock_override = None
 m = b3.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=night); assert m.kind == "flight" and m.dot == brain.BLUE
 # 4. feed health
 m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0 - 200, now=t0, local=noon); assert m.footer_colour == brain.YELLOW

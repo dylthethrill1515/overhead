@@ -13,7 +13,7 @@ GREEN, YELLOW, RED, BLUE = "#30D158", "#F5C518", "#FF453A", "#4D8DFF"
 
 @dataclass
 class Model:
-    kind: str = "flight"            # "flight" | "clear" | "clock"
+    kind: str = "flight"            # "flight" | "clear" | "clock" (daytime) | "night" (dimmed)
     label: str = "Now overhead"
     dot: str | None = GREEN
     reason: str = ""
@@ -42,6 +42,7 @@ class Model:
     vs: str = ""                    # "up" | "down" | "" (level)
     bearing: float | None = None    # direction from home to the plane, degrees (0 = north)
     heli: bool = False
+    clock_stats: list = field(default_factory=list)   # clock mode: [(title, text, yellow letters)]
 
 
 def _temp_dot(t):
@@ -79,7 +80,7 @@ class Brain:
         self.table: list = []
         self.table_at = 0.0
         self.last_plane_at = time.time()
-        self.clock_override: bool | None = None   # set by the remote's long press
+        self.clock_override: bool | None = None   # remote: True = clock mode, False = regular screen
         self.local = None                          # LocalTracker, for flights with no filed route
 
     # ---- choosing the plane -------------------------------------------------
@@ -133,16 +134,18 @@ class Brain:
 
         notice = self._wifi_notice()
         if notice:
-            m.kind, m.notice = "clock", notice
+            m.kind, m.notice = "night", notice
             return m
         night = self._is_night(local)
         alert = self.overhead is not None and (self._is_emergency(self.overhead) or self.overhead.military)
         idle = (now - self.last_plane_at) / 60 >= self.s.clock_after_minutes
-        want_clock = self.clock_override if self.clock_override is not None else (idle or night)
-        if want_clock and not alert:
-            m.kind = "clock"
-            m.dim = self.s.night_brightness if night else 1.0
-            return m
+        if not alert:
+            if self.clock_override is True or (self.clock_override is None and idle and not night):
+                m.dim = self.s.night_brightness if night else 1.0
+                return self._clock(m)
+            if self.clock_override is None and night:
+                m.kind, m.dim = "night", self.s.night_brightness
+                return m
 
         self._weather_readout(m, wx, local)
         if self.overhead is None:
@@ -198,6 +201,17 @@ class Brain:
                    f"{r['closest']:.1f}" if r["closest"] < 10 else f"{int(round(r['closest']))}")
                   for r in sm["recent"][:4]]
         m.footer_left = "0 in range"
+        return m
+
+    def _clock(self, m: Model) -> Model:
+        """Clock mode: date, time, and today's tally underneath."""
+        sm = self.stats.summary()
+        td, tt = sm["top_dest"], sm["top_type"]
+        m.kind = "clock"
+        m.clock_stats = [("Planes so far", str(sm["count"]), 0),
+                         ("Top destination", f"{td[0]} {td[1]}" if td else "--- 0", 3),
+                         ("Top aircraft", f"{names.short_type(tt[0])} {tt[1]}" if tt else "---- 0",
+                          len(names.short_type(tt[0])) if tt else 4)]
         return m
 
     def _is_local(self, a) -> bool:

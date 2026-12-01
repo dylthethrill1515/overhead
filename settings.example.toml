@@ -13,10 +13,6 @@ radius_nm = 15
 station = "CYOW"
 
 [display]
-# "landscape" or "portrait" — the remote button switches between them.
-orientation = "landscape"
-# Which way the screen is turned for portrait: 90 (clockwise) or 270.
-portrait_rotation = 90
 # Night mode: dimmed clock between these hours (24 h clock).
 night_start = "23:00"
 night_end = "06:00"
@@ -42,4 +38,4 @@ backup = "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{dist}"
 routeset = "https://api.adsb.lol/api/0/routeset"
 routes = "https://api.adsbdb.com/v0/callsign/{callsign}"
 metar = "https://aviationweather.gov/api/data/metar?ids={station}&format=json"
-poll_seconds = 10
+poll_seconds = 15

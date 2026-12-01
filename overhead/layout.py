@@ -271,14 +271,14 @@ def _header(b: Builder, m, W, pad, settings_name, coords, portrait=False):
         b.text(pad, top + 27, f"{settings_name} · {coords}", 9)
         if m.kind == "clear":
             b.text(W - pad + 4.4, top + 10, m.temp.replace("-", "−"), 13, "semibold", 0.34, align="right")
-        elif m.kind != "clock":
+        elif m.kind not in ("clock", "night"):
             b.text(W - pad + 4.4, top + 10, m.clock, 13, "semibold", 0.34, align="right")
-        if m.kind != "clock":
+        if m.kind not in ("clock", "night"):
             b.text(W - pad + 2, top + 27, m.date, 9, align="right")
         return 30
     b.text(pad, top + 10, "OVERHEAD", 13, "semibold", 0.34)
     ow = b.width("OVERHEAD", 13, "semibold", 0.34)
-    if m.kind == "clock":
+    if m.kind in ("clock", "night"):
         b.text(W - pad + 2, top + 10, f"{settings_name} · {coords}", 9, align="right")
         return 14
     b.text(pad + ow + 14, top + 10, f"{settings_name} · {coords}", 9)
@@ -311,6 +311,8 @@ def landscape(m, measure, name, coords) -> Scene:
     sc = Scene(W, H, dim=m.dim)
     b = Builder(sc, measure, TILES_L)
     if m.kind == "clock":
+        return _clock_mode(b, m, W, H, pad, name, coords)
+    if m.kind == "night":
         return _clock(b, m, W, H, pad, name, coords, portrait=False)
     _header(b, m, W, pad, name, coords)
     raw = m.kind == "clear"
@@ -366,7 +368,7 @@ def portrait(m, measure, name, coords) -> Scene:
     W, H, pad = 500, 800, 28
     sc = Scene(W, H, dim=m.dim)
     b = Builder(sc, measure, TILES_P)
-    if m.kind == "clock":
+    if m.kind in ("clock", "night"):
         return _clock(b, m, W, H, pad, name, coords, portrait=True)
     _header(b, m, W, pad, name, coords, portrait=True)
     raw = m.kind == "clear"
@@ -460,5 +462,29 @@ def _clock(b: Builder, m, W, H, pad, name, coords, portrait):
         x2 = x + wd + 40
         b.text(x2 + wt / 2, y + 9, f"{name} now", 10, align="center")
         b.tiles("temp", x2, y + 22, temp, "dt", 3, count=5, align="right")
-    _footer(b, m, W, H, pad, center_text=m.notice or "Clock mode")
+    _footer(b, m, W, H, pad, center_text=m.notice or "Night mode")
+    return b.s
+
+
+def _clock_mode(b: Builder, m, W, H, pad, name, coords):
+    """Daytime clock: date above the time, today's tally below."""
+    _header(b, m, W, pad, name, coords)
+    cxm = W / 2
+    ch = b.st["ck"][1]
+    block = 42 + 22 + ch + 34 + 22 + 42
+    y = (H - block) / 2 - 2
+    dw = b.group_w("dt", len(m.date_tiles), 3)
+    b.tiles("date", cxm - dw / 2, y, m.date_tiles, "dt", 3)
+    y += 42 + 22
+    cw = b.group_w("ck", 5, 8)
+    b.tiles("clock", cxm - cw / 2, y, m.clock, "ck", 8)
+    y += ch + 34
+    cols = [(t, v, yl, max(b.width(t.upper(), 10), b.group_w("dt", len(v), 3))) for t, v, yl in m.clock_stats]
+    x = cxm - (sum(c[3] for c in cols) + 40 * (len(cols) - 1)) / 2
+    for i, (t, v, yl, w) in enumerate(cols):
+        b.text(x + w / 2, y + 9, t, 10, align="center")
+        tw = b.group_w("dt", len(v), 3)
+        b.tiles(f"stat{i}", x + (w - tw) / 2, y + 22, v, "dt", 3, yellow_to=yl or None)
+        x += w + 40
+    _footer(b, m, W, H, pad, center_text="Clock mode")
     return b.s
