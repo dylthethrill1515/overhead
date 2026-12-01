@@ -75,6 +75,7 @@ class Brain:
         self.table_at = 0.0
         self.last_plane_at = time.time()
         self.clock_override: bool | None = None   # set by the remote's long press
+        self.local = None                          # LocalTracker, for flights with no filed route
 
     # ---- choosing the plane -------------------------------------------------
     def _is_emergency(self, a: Aircraft) -> bool:
@@ -194,6 +195,10 @@ class Brain:
         m.footer_left = "0 in range"
         return m
 
+    def _is_local(self, a) -> bool:
+        """No filed route and flying low: a local flight we can describe from its own movements."""
+        return self.local is not None and (a.alt_ft is None or a.alt_ft < 8000)
+
     @staticmethod
     def _route(routes, a) -> Route | None:
         """The filed route, but only if this plane is actually somewhere along it."""
@@ -217,9 +222,16 @@ class Brain:
             m.dest = r.destination.city
             p = geo.progress((r.origin.lat, r.origin.lon), (r.destination.lat, r.destination.lon), (a.lat, a.lon))
             m.route = (r.origin.iata, r.origin.city, r.destination.iata, r.destination.city, p)
-        elif a.alt_ft is not None and a.alt_ft < 8000:
-            m.dest = "Local"
-            m.route_note = "Local flight · no filed route"
+        elif self._is_local(a):
+            org, dst = self.local.origin_of(a), self.local.destination_of(a)
+            m.dest = dst.city
+            if org and org != dst:
+                p = geo.progress((org.lat, org.lon), (dst.lat, dst.lon), (a.lat, a.lon))
+                m.route = (org.code, org.city, dst.code, dst.city, p)
+            elif org:
+                m.route = (org.code, org.city, dst.code, dst.city, 0.5)
+            else:
+                m.route = ("---", "", dst.code, dst.city, 0.5)
         else:
             m.dest = "Unknown"
             m.route_note = "Route not published"
@@ -231,7 +243,7 @@ class Brain:
                 pr = self._route(routes, p)
                 alt = "" if p.alt_ft is None else f"{int(round(p.alt_ft / 100) * 100):,}"
                 d = f"{p.dist_nm:.1f}" if p.dist_nm < 10 else f"{int(round(p.dist_nm))}"
-                no_route = "Local" if p.alt_ft is not None and p.alt_ft < 8000 else "Unknown"
+                no_route = self.local.destination_of(p).city if self._is_local(p) else "Unknown"
                 self.table.append((p.hex, self._flight_text(p), pr.destination.city if pr else no_route,
                                    names.short_type(p.type_code), alt, d))
             self.table_at = now

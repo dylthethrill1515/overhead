@@ -27,6 +27,9 @@ class Aircraft:
     military: bool
     emergency: str
     dist_nm: float = 0.0
+    on_ground: bool = False
+    vrate: int = 0                 # feet per minute, + climbing
+    track: float | None = None     # degrees
 
 
 @dataclass
@@ -54,12 +57,29 @@ class Weather:
     observed: float = 0.0
 
 
+def _int(v) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _float(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 class FlightFeed:
     """Polls the aircraft feed; falls back to the backup when the primary fails."""
+
+    WATCH_NM = 40   # watched area (wider than the display radius, to see local take-offs)
 
     def __init__(self, s: config.Settings):
         self.s = s
         self.last_ok = 0.0
+        self.all: list[Aircraft] = []    # wider area incl. ground traffic (for local-flight origins)
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
 
@@ -68,12 +88,14 @@ class FlightFeed:
             if not url:
                 continue
             try:
-                r = self.session.get(url.format(lat=self.s.lat, lon=self.s.lon, dist=int(self.s.radius_nm)), timeout=8)
+                dist = int(max(self.s.radius_nm, self.WATCH_NM))
+                r = self.session.get(url.format(lat=self.s.lat, lon=self.s.lon, dist=dist), timeout=8)
                 r.raise_for_status()
                 data = r.json()
                 rows = data.get("ac") or data.get("aircraft") or []
                 self.last_ok = time.time()
-                return [a for a in (self._parse(x) for x in rows) if a]
+                self.all = [a for a in (self._parse(x) for x in rows) if a]
+                return [a for a in self.all if not a.on_ground and a.dist_nm <= self.s.radius_nm]
             except Exception as e:  # network or format problem: try the next feed
                 log.warning("feed %s failed: %s", url.split("/")[2], e)
         return None
@@ -82,8 +104,9 @@ class FlightFeed:
         if x.get("lat") is None or x.get("lon") is None:
             return None
         alt = x.get("alt_baro", x.get("alt_geom"))
-        if alt == "ground":
-            return None
+        on_ground = alt == "ground"
+        if on_ground:
+            alt = 0
         try:
             alt = int(alt) if alt is not None else None
         except (TypeError, ValueError):
@@ -97,9 +120,12 @@ class FlightFeed:
             squawk=str(x.get("squawk") or ""),
             military=bool(int(x.get("dbFlags") or 0) & 1),
             emergency=str(x.get("emergency") or "none"),
+            on_ground=on_ground,
+            vrate=_int(x.get("baro_rate", x.get("geom_rate"))),
+            track=_float(x.get("track", x.get("true_heading"))),
         )
         a.dist_nm = geo.distance_nm(self.s.lat, self.s.lon, a.lat, a.lon)
-        return a if a.dist_nm <= self.s.radius_nm else None
+        return a if a.dist_nm <= max(self.s.radius_nm, self.WATCH_NM) else None
 
 
 class RouteCache:

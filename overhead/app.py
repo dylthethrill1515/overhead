@@ -9,6 +9,7 @@ import time
 
 from . import brain, config, demo, layout, render_pil
 from .sources import FlightFeed, RouteCache, WeatherFeed
+from .local import LocalTracker
 from .stats import Stats
 
 log = logging.getLogger("overhead")
@@ -23,6 +24,7 @@ class Data:
         self.planes: list = []
         self.ok_at = 0.0
         self.version = 0
+        self.local = LocalTracker()
         if use_demo:
             self.routes, self.wx = demo.DemoRoutes(), demo.weather()
             self.scenes = list(demo.SCENARIOS)
@@ -44,6 +46,7 @@ class Data:
                 continue
             planes = self.feed.fetch()
             if planes is not None:
+                self.local.observe(self.feed.all)
                 self.routes.lookup_many(planes)
                 with self.lock:
                     self.planes, self.ok_at = planes, self.feed.last_ok
@@ -84,6 +87,7 @@ def run(args) -> None:
         demo.seed_stats(stats)
     data = Data(s, args.demo)
     br = brain.Brain(s, stats)
+    br.local = data.local
     ui = load_ui_state()
     orientation = ui.get("orientation", s.orientation)
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
@@ -143,6 +147,7 @@ def screenshots(out: str) -> None:
     for name, planes in list(demo.SCENARIOS.items()) + [("clock", None)]:
         for orient, (W, H) in (("landscape", (1920, 1200)), ("portrait", (1200, 1920))):
             br = brain.Brain(s, stats)
+            br.local = LocalTracker()
             if name == "clock":
                 br.clock_override = True
             model = br.build(planes or [], routes, wx, time.time(), local=local)
