@@ -43,6 +43,7 @@ sudo reboot
 | Remote access (Tailscale) | `./scripts/install-tailscale.sh` |
 | See what the board is doing | `journalctl -u overhead -f` |
 | Restart the board | `sudo systemctl restart overhead` |
+| Aircraft types with no 10-tile name yet | `python3 -m overhead.unknown` |
 
 ## Settings
 

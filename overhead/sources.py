@@ -31,6 +31,7 @@ class Aircraft:
     vrate: int = 0                 # feet per minute, + climbing
     track: float | None = None     # degrees
     category: str = ""             # ADS-B emitter category ("A7" = helicopter)
+    desc: str = ""                 # type description from the feed, e.g. "BEECH 23 SUNDOWNER"
 
 
 @dataclass
@@ -125,6 +126,7 @@ class FlightFeed:
             vrate=_int(x.get("baro_rate", x.get("geom_rate"))),
             track=_float(x.get("track", x.get("true_heading"))),
             category=str(x.get("category") or ""),
+            desc=str(x.get("desc") or "").strip(),
         )
         a.dist_nm = geo.distance_nm(self.s.lat, self.s.lon, a.lat, a.lon)
         return a if a.dist_nm <= max(self.s.radius_nm, self.WATCH_NM) else None
