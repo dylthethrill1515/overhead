@@ -1,6 +1,8 @@
-"""The Bluetooth remote (any key on it): short press = landscape/portrait, hold 1 s = clock on/off.
+"""The Bluetooth remote (any key on it): press = clock on/off.
 
-The 8BitDo Micro in keyboard mode (and most Bluetooth clickers) show up as a keyboard, so any key works.
+Phone camera clickers ("AB Shutter3"), the 8BitDo Micro in keyboard mode and most Bluetooth
+clickers show up as a keyboard, so any key works. Clickers that send two keys per click
+(Volume Up + Enter) count as one press.
 """
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import select
 import time
 
 log = logging.getLogger("overhead.remote")
-HOLD = 1.0
+ONE_PRESS = 0.6  # key-ups this close together are one click
 
 try:
     import evdev  # Linux only (the Pi)
@@ -20,9 +22,8 @@ except ImportError:  # Mac preview: keyboard keys in the window instead
 class Remote:
     def __init__(self):
         self.devices = {}
-        self.down_at: dict = {}
-        self.fired_long: set = set()
         self.scan_at = 0.0
+        self.last_press = 0.0
 
     def _scan(self) -> None:
         if not evdev or time.time() - self.scan_at < 10:
@@ -40,7 +41,7 @@ class Remote:
                 pass
 
     def poll(self) -> list[str]:
-        """Returns actions: 'orientation' or 'clock'."""
+        """Returns actions: 'clock'."""
         actions = []
         self._scan()
         if self.devices:
@@ -53,18 +54,9 @@ class Remote:
                     for e in d.read():
                         if e.type != evdev.ecodes.EV_KEY:
                             continue
-                        if e.value == 1:
-                            self.down_at[e.code] = time.time()
-                        elif e.value == 0 and e.code in self.down_at:
-                            held = time.time() - self.down_at.pop(e.code)
-                            if e.code in self.fired_long:
-                                self.fired_long.discard(e.code)
-                            elif held < HOLD:
-                                actions.append("orientation")
+                        if e.value == 0 and time.time() - self.last_press > ONE_PRESS:  # key released
+                            self.last_press = time.time()
+                            actions.append("clock")
                 except OSError:  # remote went to sleep / disconnected
                     self.devices = {p: x for p, x in self.devices.items() if x is not d}
-        for code, t in list(self.down_at.items()):
-            if code not in self.fired_long and time.time() - t >= HOLD:
-                self.fired_long.add(code)
-                actions.append("clock")
         return actions

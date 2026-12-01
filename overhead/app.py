@@ -92,7 +92,7 @@ def run(args) -> None:
     br = brain.Brain(s, stats)
     br.local = data.local
     ui = load_ui_state()
-    orientation = ui.get("orientation", s.orientation)
+    orientation = "landscape"   # the board is landscape only
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
     remote = Remote()
     built_at, seen_version, minute = 0.0, -1, ""
@@ -105,18 +105,10 @@ def run(args) -> None:
             if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
                 stats.maybe_save(force=True)
                 return
-            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_o:
-                actions.append("orientation")
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_c:
                 actions.append("clock")
         for act in actions:
-            if act == "orientation":
-                orientation = "portrait" if orientation == "landscape" else "landscape"
-                ui["orientation"] = orientation
-                save_ui_state(ui)
-                built_at = 0
-                disp.scene = None
-            elif act == "clock":
+            if act == "clock":
                 showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
                 br.clock_override = not showing_clock
                 override_until = now + 3600
