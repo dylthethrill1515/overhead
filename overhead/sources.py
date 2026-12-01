@@ -84,23 +84,43 @@ class FlightFeed:
         self.all: list[Aircraft] = []    # wider area incl. ground traffic (for local-flight origins)
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
+        self.pause_until: dict[str, float] = {}
+        self.strikes: dict[str, int] = {}
 
     def fetch(self) -> list[Aircraft] | None:
+        now = time.time()
         for url in (self.s.feed_primary, self.s.feed_backup):
-            if not url:
+            if not url or now < self.pause_until.get(url, 0):
                 continue
+            host = url.split("/")[2]
             try:
                 dist = int(max(self.s.radius_nm, self.WATCH_NM))
                 r = self.session.get(url.format(lat=self.s.lat, lon=self.s.lon, dist=dist), timeout=8)
+                if r.status_code == 429:   # "too many requests": rest this feed, use the other meanwhile
+                    self._back_off(url, host, r.headers.get("Retry-After"))
+                    continue
                 r.raise_for_status()
                 data = r.json()
                 rows = data.get("ac") or data.get("aircraft") or []
+                if self.strikes.pop(url, 0):
+                    log.info("feed %s is answering again", host)
                 self.last_ok = time.time()
                 self.all = [a for a in (self._parse(x) for x in rows) if a]
                 return [a for a in self.all if not a.on_ground and a.dist_nm <= self.s.radius_nm]
             except Exception as e:  # network or format problem: try the next feed
-                log.warning("feed %s failed: %s", url.split("/")[2], e)
+                log.warning("feed %s failed: %s", host, e)
         return None
+
+    def _back_off(self, url: str, host: str, retry_after: str | None) -> None:
+        """Wait 1, 2, 4 … up to 15 minutes before asking a rate-limited feed again."""
+        n = self.strikes[url] = self.strikes.get(url, 0) + 1
+        wait = min(60 * 2 ** (n - 1), 900)
+        try:
+            wait = max(wait, min(float(retry_after), 900))
+        except (TypeError, ValueError):
+            pass
+        self.pause_until[url] = time.time() + wait
+        log.warning("feed %s says too many requests; resting it %d min (using the other feed)", host, round(wait / 60))
 
     def _parse(self, x: dict) -> Aircraft | None:
         if x.get("lat") is None or x.get("lon") is None:
@@ -214,6 +234,10 @@ class RouteCache:
             body = {"planes": [{"callsign": a.callsign, "lat": round(a.lat, 4), "lng": round(a.lon, 4)} for a in chunk]}
             try:
                 r = self.session.post(url, json=body, timeout=8)
+                if r.status_code == 429:
+                    log.warning("routeset says too many requests; resting it 10 min")
+                    self.routeset_pause = now + 600
+                    return got
                 if r.status_code not in (200, 201):
                     raise RuntimeError(f"HTTP {r.status_code}")
                 items = r.json() if r.content else []
