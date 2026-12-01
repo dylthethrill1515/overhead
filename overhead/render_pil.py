@@ -59,6 +59,12 @@ def _round_mask(w: int, h: int, radius: int) -> Image.Image:
     return big.reduce(SS)
 
 
+def _rect(d, x0, y0, x1, y1, fill) -> None:
+    """Rectangle that is skipped (instead of crashing) when it is less than a pixel wide or tall."""
+    if x1 >= x0 and y1 >= y0:
+        d.rectangle([x0, y0, x1, y1], fill=fill)
+
+
 def _smooth(img: Image.Image, box: tuple, colour: tuple, draw) -> None:
     """Draw a shape anti-aliased: draw(d, ox, oy, s) paints white on a 4x mask; the result is pasted in colour."""
     x0, y0 = int(box[0]) - 1, int(box[1]) - 1
@@ -83,12 +89,12 @@ class Painter:
             if isinstance(it, Text):
                 self._text(d, it, sc.dim)
             elif isinstance(it, Rect):
-                d.rectangle([it.x * k, it.y * k, (it.x + it.w) * k - 1, (it.y + it.h) * k - 1], fill=rgb(it.color, sc.dim))
+                _rect(d, it.x * k, it.y * k, (it.x + it.w) * k - 1, (it.y + it.h) * k - 1, rgb(it.color, sc.dim))
             elif isinstance(it, Dashed):
                 x, y = it.x1, it.y
                 while x < it.x2:
                     x2 = min(it.x2, x + it.dash)
-                    d.rectangle([x * k, (y - 0.5) * k, x2 * k - 1, (y + 0.5) * k - 1], fill=rgb(it.color, sc.dim))
+                    _rect(d, x * k, (y - 0.5) * k, x2 * k - 1, (y + 0.5) * k - 1, rgb(it.color, sc.dim))
                     x += it.dash + it.gap
             elif isinstance(it, Dot):
                 box = ((it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k)

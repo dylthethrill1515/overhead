@@ -127,8 +127,11 @@ def run(args) -> None:
         if data.version != seen_version or cur_minute != minute or now - built_at > 10:
             with data.lock:
                 planes, ok_at, seen_version = list(data.planes), data.ok_at, data.version
-            model = br.build(planes, data.routes, data.wx, ok_at, now)
-            disp.show(make_scene(model, orientation, s), now)
+            try:
+                model = br.build(planes, data.routes, data.wx, ok_at, now)
+                disp.show(make_scene(model, orientation, s), now)
+            except Exception:  # one bad frame shouldn't blank the board: keep the last picture, log it
+                log.exception("could not draw this update; keeping the previous screen")
             built_at, minute = now, cur_minute
             stats.maybe_save()
         disp.tick(now)
