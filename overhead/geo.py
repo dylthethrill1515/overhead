@@ -23,6 +23,15 @@ def on_route(origin: tuple[float, float], dest: tuple[float, float], here: tuple
     return detour <= max(slack_nm, frac * direct)
 
 
+def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compass direction from point 1 to point 2, degrees (0 = north, 90 = east)."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dl = math.radians(lon2 - lon1)
+    x = math.sin(dl) * math.cos(p2)
+    y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return (math.degrees(math.atan2(x, y)) + 360) % 360
+
+
 def progress(origin: tuple[float, float], dest: tuple[float, float], here: tuple[float, float]) -> float:
     """How far along the route the plane is, 0..1 (by distance flown vs distance left)."""
     flown = distance_nm(*origin, *here)

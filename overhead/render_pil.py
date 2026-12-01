@@ -11,7 +11,7 @@ import pathlib
 from PIL import Image, ImageDraw, ImageFont
 
 from . import config
-from .layout import Dashed, Dot, Plane, Rect, Scene, Text, Tile, TILE_BG
+from .layout import Dashed, Dot, Plane, Poly, Rect, Scene, Text, Tile, TILE_BG
 
 FONT_DIR = config.ROOT / "fonts"
 FONT_FILES = {
@@ -94,6 +94,30 @@ class Painter:
                 box = ((it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k)
                 _smooth(img, box, rgb(it.color, sc.dim),
                         lambda dd, ox, oy, s, b=box: dd.ellipse([(b[0] - ox) * s, (b[1] - oy) * s, (b[2] - ox) * s, (b[3] - oy) * s], fill=255))
+            elif isinstance(it, Poly):
+                pts = [(x * k, y * k) for x, y in it.points]
+                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                _smooth(img, (min(xs), min(ys), max(xs), max(ys)), rgb(it.color, sc.dim),
+                        lambda dd, ox, oy, ss, p=pts: dd.polygon([((x - ox) * ss, (y - oy) * ss) for x, y in p], fill=255))
+            elif isinstance(it, Plane) and it.heli:
+                r = it.size / 2
+                box = ((it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k)
+                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=(0, 0, 0))
+                s = it.size / 24
+                X = lambda v: (it.cx - r + v * s) * k
+                Y = lambda v: (it.cy - r + v * s) * k
+
+                def heli(dd, ox, oy, ss):
+                    q = lambda x0, y0, x1, y1: [(X(x0) - ox) * ss, (Y(y0) - oy) * ss, (X(x1) - ox) * ss, (Y(y1) - oy) * ss]
+                    dd.rectangle(q(3, 4, 20, 5.6), fill=255)        # rotor
+                    dd.rectangle(q(11, 5, 12.4, 8.5), fill=255)     # mast
+                    dd.ellipse(q(6.8, 8, 19.2, 15.6), fill=255)     # cabin
+                    dd.rectangle(q(1.5, 10.6, 9, 12.4), fill=255)   # tail boom
+                    dd.rectangle(q(1, 8, 2.8, 13), fill=255)        # tail fin
+                    dd.rectangle(q(9.5, 15, 10.7, 17.6), fill=255)  # skid struts
+                    dd.rectangle(q(15, 15, 16.2, 17.6), fill=255)
+                    dd.rectangle(q(7.5, 17.2, 19, 18.6), fill=255)  # skid
+                _smooth(img, box, rgb(it.color, sc.dim), heli)
             elif isinstance(it, Plane):
                 r = it.size / 2
                 box = ((it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k)

@@ -62,6 +62,13 @@ class Plane:
     cy: float
     size: float = 18
     color: str = YELLOW
+    heli: bool = False
+
+
+@dataclass
+class Poly:
+    points: list          # [(x, y), ...] in design px
+    color: str = WHITE
 
 
 @dataclass
@@ -163,7 +170,45 @@ def _route(b: Builder, m, x0, x1, y, style, city_top, line_dy, row_h):
     px = lx0 + (lx1 - lx0) * p
     b.s.items.append(Rect(lx0, ly - 0.5, max(0, px - lx0), 1))
     b.s.items.append(Dashed(px, lx1, ly, 4, 4))
-    b.s.items.append(Plane(px, ly))
+    b.s.items.append(Plane(px, ly, size=20 if getattr(m, "heli", False) else 18, heli=getattr(m, "heli", False)))
+    _readouts(b, m, (lx0 + lx1) / 2, y + city_top + 8)
+
+
+def _arrow_updown(x, base, up):
+    """8 px triangle; base = text baseline."""
+    top, bot = base - 8, base - 1
+    return [(x + 4, top), (x + 8, bot), (x, bot)] if up else [(x, top), (x + 8, top), (x + 4, bot)]
+
+
+def _arrow_dir(cx, cy, deg, r=4.6):
+    """Navigation arrow pointing at compass bearing `deg` (0 = up/north)."""
+    import math
+    pts = [(0, -1), (0.8, 0.95), (0, 0.5), (-0.8, 0.95)]
+    a = math.radians(deg)
+    return [(cx + r * (x * math.cos(a) - y * math.sin(a)), cy + r * (x * math.sin(a) + y * math.cos(a))) for x, y in pts]
+
+
+def _readouts(b: Builder, m, cx, base):
+    """ "▲ ALT FT 4,600   ➤ DIST NM 1.2" centred under the route line (plain text, same size as the labels)."""
+    if not getattr(m, "alt_text", "") and not getattr(m, "dist_text", ""):
+        return
+    size, tr, gap_icon, gap_val, gap_cell = 10, 0.18, 7, 9, 34
+    cells = []
+    if m.alt_text:
+        cells.append(("alt", "Alt ft", m.alt_text, 8 + gap_icon if m.vs else 0))
+    if m.dist_text:
+        cells.append(("dist", "Dist nm", m.dist_text, 9 + gap_icon if m.bearing is not None else 0))
+    widths = [icon + b.width(lbl.upper(), size, tracking=tr) + gap_val + b.width(val, size, tracking=tr) for _, lbl, val, icon in cells]
+    x = cx - (sum(widths) + gap_cell * (len(cells) - 1)) / 2
+    for (kind, lbl, val, icon), w in zip(cells, widths):
+        if kind == "alt" and m.vs:
+            b.s.items.append(Poly(_arrow_updown(x, base, m.vs == "up")))
+        elif kind == "dist" and m.bearing is not None:
+            b.s.items.append(Poly(_arrow_dir(x + 4.5, base - 4.5, m.bearing)))
+        lx = x + icon
+        lx += b.text(lx, base, lbl, size, tracking=tr) + gap_val
+        b.text(lx, base, val, size, tracking=tr)
+        x += w + gap_cell
 
 
 def _readout_cell(b: Builder, x, y, title, value, dot, style, label_size, highlight, align="left", dot_r=3.5):
@@ -183,7 +228,7 @@ def _readout_cell(b: Builder, x, y, title, value, dot, style, label_size, highli
     return w, 12 + (8 if label_size >= 10 else 6) + h
 
 
-def _table(b: Builder, m, x, y, heads, margins, spec, style, rows_n, head_size=8):
+def _table(b: Builder, m, x, y, heads, margins, spec, style, rows_n, head_size=8, order=None, city_col=1):
     """Header line, column titles and rows of tiles. Returns height."""
     total_w = sum(w for _, w, _ in heads) + sum(margins)
     b.s.items.append(Rect(x, y, total_w, 1))
@@ -197,6 +242,8 @@ def _table(b: Builder, m, x, y, heads, margins, spec, style, rows_n, head_size=8
     th = b.st[style][1]
     ry = head_y + head_size * 1.25 + 9
     rows = list(m.rows)[:rows_n]
+    if order:
+        rows = [tuple(r[i] if i < len(r) else "" for i in order) for r in rows]
     while len(rows) < rows_n:
         rows.append(("",) * len(spec))
     for ri, row in enumerate(rows):
@@ -206,7 +253,7 @@ def _table(b: Builder, m, x, y, heads, margins, spec, style, rows_n, head_size=8
             txt = str(row[ci] if ci < len(row) else "")
             if ci == 0:
                 txt = txt.replace(" ", "")
-            if ci == 1:
+            if ci == city_col:
                 from .names import short_city
                 txt = short_city(txt)
             txt = txt[:n]
@@ -278,11 +325,11 @@ def landscape(m, measure, name, coords) -> Scene:
         b.tiles("lead", pad, y_sec + 22, m.clock, "clk", 5)
     else:
         b.tiles("lead", pad, y_sec + 22, m.flight, "fx", 4, color=YELLOW)
-        b.tiles("second", pad, y_sec + 68, m.aircraft.upper()[:10], "b10", 4)
+        b.tiles("second", pad, y_sec + 68, m.aircraft.upper()[:10], "b10", 4, count=10)
     # right column
     rx = W - pad - 262
     title = "Today so far" if raw else ("Flight type & conditions" if not m.route else "Destination & flight conditions")
-    b.text(rx, y_sec + 9, title, 9, tracking=0.18)
+    b.text(rx, y_sec + 9, title, 8.5, "semibold", 0.13)
     if raw:
         b.tiles("dest", rx, y_sec + 22, m.stat, "dx", 2, yellow_to=m.stat.find(" "))
     else:
@@ -305,12 +352,11 @@ def landscape(m, measure, name, coords) -> Scene:
     _route(b, m, pad, W - pad, y_route, "ac", 54, 30, route_h)
     y_tab = y_route + route_h + gap
     if raw:
-        heads = [("Flight", 136, "left"), ("To", 228, "left"), ("Type", 90, "left"), ("Seen", 136, "right"), ("Closest nm", 90, "right")]
-        spec = [(6, False), (10, False), (4, False), (6, True), (4, True)]
+        heads = [("Flight", 136, "left"), ("Type", 90, "left"), ("To", 228, "left"), ("Seen", 136, "right"), ("Closest nm", 90, "right")]
     else:
-        heads = [("Flight", 136, "left"), ("To", 228, "left"), ("Type", 90, "left"), ("Altitude ft", 136, "right"), ("Dist nm", 90, "right")]
-        spec = [(6, False), (10, False), (4, False), (6, True), (4, True)]
-    _table(b, m, pad, y_tab, heads, [0, 16, 16, 16, 16], spec, "tw", 3)
+        heads = [("Flight", 136, "left"), ("Type", 90, "left"), ("To", 228, "left"), ("Altitude ft", 136, "right"), ("Dist nm", 90, "right")]
+    spec = [(6, False), (4, False), (10, False), (6, True), (4, True)]
+    _table(b, m, pad, y_tab, heads, [0, 16, 16, 16, 16], spec, "tw", 3, order=(0, 2, 1, 3, 4), city_col=2)
     _footer(b, m, W, H, pad)
     return sc
 

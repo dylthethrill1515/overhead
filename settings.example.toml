@@ -38,6 +38,8 @@ medevac_prefixes = ["ORNGE", "LIFE", "MEDEVAC"]
 # Flight data. The second is used automatically if the first fails.
 primary = "https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{dist}"
 backup = "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{dist}"
+# Routes: adsb.lol first (batched, checks plausibility), adsbdb as backup. Set routeset = "" to skip adsb.lol.
+routeset = "https://api.adsb.lol/api/0/routeset"
 routes = "https://api.adsbdb.com/v0/callsign/{callsign}"
 metar = "https://aviationweather.gov/api/data/metar?ids={station}&format=json"
 poll_seconds = 10

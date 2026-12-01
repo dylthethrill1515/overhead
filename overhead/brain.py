@@ -37,6 +37,11 @@ class Model:
     footer_colour: str | None = None
     dim: float = 1.0
     notice: str = ""                # replaces the clock footer (e.g. Wi-Fi setup instructions)
+    alt_text: str = ""              # overhead plane: altitude (ft, rounded to 100)
+    dist_text: str = ""             # overhead plane: distance from home (nm)
+    vs: str = ""                    # "up" | "down" | "" (level)
+    bearing: float | None = None    # direction from home to the plane, degrees (0 = north)
+    heli: bool = False
 
 
 def _temp_dot(t):
@@ -212,6 +217,12 @@ class Brain:
         r: Route | None = self._route(routes, a)
         m.flight = self._flight_text(a)
         m.aircraft = names.aircraft_name(a.type_code) or "UNKNOWN"
+        m.heli = names.is_helicopter(a.type_code, getattr(a, "category", ""))
+        m.alt_text = "" if a.alt_ft is None else f"{int(round(a.alt_ft / 100) * 100):,}"
+        m.dist_text = f"{a.dist_nm:.1f}" if a.dist_nm < 10 else f"{int(round(a.dist_nm))}"
+        vr = getattr(a, "vrate", 0) or 0
+        m.vs = "up" if vr >= 300 else "down" if vr <= -300 else ""
+        m.bearing = geo.bearing(self.s.lat, self.s.lon, a.lat, a.lon)
         if self._is_emergency(a):
             m.dot, m.reason = RED, f"Emergency · squawk {a.squawk or a.emergency.upper()}"
         elif a.military:
@@ -231,7 +242,7 @@ class Brain:
             elif org:
                 m.route = (org.code, org.city, dst.code, dst.city, 0.5)
             else:
-                m.route = ("---", "", dst.code, dst.city, 0.5)
+                m.route = ("OTT", "Local", dst.code, dst.city, 0.5)
         else:
             m.dest = "Unknown"
             m.route_note = "Route not published"
