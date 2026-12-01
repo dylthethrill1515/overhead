@@ -451,10 +451,8 @@ def _clock(b: Builder, m, W, H, pad, name, coords, portrait):
         w = b.group_w("dt", 5, 3)
         b.tiles("temp", cxm - w / 2, y + 22, temp, "dt", 3, count=5, align="right")
     else:
-        block = ch + 34 + 22 + 42
+        block = 22 + 42 + 34 + ch
         y = (H - block) / 2 - 6
-        b.tiles("clock", cxm - cw / 2, y, m.clock, "ck", 8)
-        y += ch + 34
         wd, wt = b.group_w("dt", 10, 3), b.group_w("dt", 5, 3)
         x = cxm - (wd + 40 + wt) / 2
         b.text(x + wd / 2, y + 9, "Date", 10, align="center")
@@ -462,6 +460,8 @@ def _clock(b: Builder, m, W, H, pad, name, coords, portrait):
         x2 = x + wd + 40
         b.text(x2 + wt / 2, y + 9, f"{name} now", 10, align="center")
         b.tiles("temp", x2, y + 22, temp, "dt", 3, count=5, align="right")
+        y += 22 + 42 + 34
+        b.tiles("clock", cxm - cw / 2, y, m.clock, "ck", 8)
     _footer(b, m, W, H, pad, center_text=m.notice or "Night mode")
     return b.s
 
