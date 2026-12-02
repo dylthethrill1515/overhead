@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Wi-Fi safety net (runs as root).
 
-If the Pi can't join any saved Wi-Fi for 2 minutes, it starts a hotspot called "Overhead-Setup".
+If the Pi can't join any saved Wi-Fi for 5 minutes (after trying each saved network itself),
+it starts a hotspot called "Overhead-Setup". Every 5 minutes it turns the hotspot off and tries
+the saved networks again, so a router restart overnight fixes itself.
 Join it from a phone, open http://10.42.0.1, type the home Wi-Fi name and password, and it connects.
 While the hotspot is on, the board's clock screen shows these instructions.
 """
@@ -17,7 +19,7 @@ import urllib.parse
 SSID, PASSWORD = "Overhead-Setup", "overhead"
 STATE = pathlib.Path(os.environ.get("OVERHEAD_STATE", "/home/pi/.overhead"))
 NOTICE = STATE / "wifi-setup.txt"
-WAIT_BOOT, WAIT_OFFLINE = 120, 120
+WAIT_BOOT, WAIT_OFFLINE, RETRY_EVERY = 120, 300, 300
 
 
 def run(*cmd):
@@ -32,6 +34,26 @@ def active() -> list[str]:
 def online() -> bool:
     """Joined a real Wi-Fi network (not our own hotspot)."""
     return any(name != SSID for name in active())
+
+
+def saved() -> list[str]:
+    """Saved Wi-Fi networks (not our own hotspot)."""
+    out = run("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show").stdout
+    return [line.rsplit(":", 1)[0] for line in out.splitlines()
+            if line.endswith(":802-11-wireless") and line.rsplit(":", 1)[0] != SSID]
+
+
+def try_saved() -> bool:
+    """Ask NetworkManager to join each saved network now (it gives up on its own after a few failures)."""
+    run("nmcli", "connection", "down", SSID)
+    run("nmcli", "device", "wifi", "rescan")
+    time.sleep(5)
+    for name in saved():
+        run("nmcli", "connection", "modify", name, "connection.autoconnect-retries", "0")  # keep trying forever
+        run("nmcli", "--wait", "45", "connection", "up", name)
+        if online():
+            return True
+    return online()
 
 
 def set_notice(text: str) -> None:
@@ -102,27 +124,24 @@ def main() -> None:
     set_notice("")
     time.sleep(WAIT_BOOT)
     offline_since = None
-    hotspot_on = False
     while True:
         if online():
             offline_since = None
-            if hotspot_on:
-                hotspot_on = False
             set_notice("")
         else:
             offline_since = offline_since or time.time()
             hotspot_active = SSID in active()
             if not hotspot_active and time.time() - offline_since > WAIT_OFFLINE:
-                hotspot()
-                hotspot_on = True
+                if not try_saved():
+                    hotspot()
                 offline_since = time.time()
-            elif hotspot_active and time.time() - offline_since > 600:
-                # every 10 minutes, briefly try the saved networks again (e.g. after a router restart)
-                run("nmcli", "connection", "down", SSID)
+            elif hotspot_active and time.time() - offline_since > RETRY_EVERY:
+                # every few minutes, turn the hotspot off and try the saved networks again
                 set_notice("")
-                offline_since = time.time() - WAIT_OFFLINE + 60
+                if not try_saved():
+                    hotspot()
+                offline_since = time.time()
         time.sleep(15)
-
 
 if __name__ == "__main__":
     main()

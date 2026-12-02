@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 git pull --ff-only
 bash fonts/get-fonts.sh
 sudo systemctl restart overhead
+sudo systemctl restart overhead-wifi 2>/dev/null || true
 echo "Updated and restarted."
