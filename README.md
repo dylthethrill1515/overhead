@@ -44,6 +44,7 @@ sudo reboot
 | See what the board is doing | `journalctl -u overhead -f` |
 | Restart the board | `sudo systemctl restart overhead` |
 | Aircraft types with no 10-tile name yet | `python3 -m overhead.unknown` |
+| (Types the feed leaves out are looked up once on adsbdb and remembered in ~/.overhead/types.json) | |
 
 ## Settings
 
@@ -55,6 +56,7 @@ night hours, clock timing, emergency squawks and medevac callsigns.
 - Closest plane within 15 nm is "Now overhead"; it stays at least 20 s unless another is clearly closer.
   Emergencies (squawk 7700/7600) take over immediately.
 - The table refreshes once a minute; altitude is rounded to 100 ft.
+- Destinations: filed route → FlightAware (optional, capped) → local airport for small planes → Ottawa/Gatineau for airliners descending to land → direction (Eastbound…).
 - No planes: Clear skies with today's highlights; after 15 minutes, Clock mode (date, time, planes so far, top destination, top aircraft).
 - 23:00–06:00: Night mode (dimmed clock, date and temperature), but military or emergency traffic wakes the board.
 - If the feed is late the "Updated" time turns yellow; after 10 minutes it says "Feed offline" in red.

@@ -39,3 +39,9 @@ routeset = "https://api.adsb.lol/api/0/routeset"
 routes = "https://api.adsbdb.com/v0/callsign/{callsign}"
 metar = "https://aviationweather.gov/api/data/metar?ids={station}&format=json"
 poll_seconds = 15
+
+[flightaware]
+# Optional: FlightAware AeroAPI key, used only for airline/charter flights no free source knows.
+# Each lookup costs US$0.005 and FlightAware gives US$5 free a month, so keep the cap at 1,000 or less.
+key = ""
+monthly_cap = 900

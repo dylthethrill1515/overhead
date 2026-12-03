@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import config, geo, names
+from .where import where
 from .sources import Aircraft, Route, Weather
 
 GREEN, YELLOW, RED, BLUE = "#30D158", "#F5C518", "#FF453A", "#4D8DFF"
@@ -82,6 +83,7 @@ class Brain:
         self.last_plane_at = time.time()
         self.clock_override: bool | None = None   # remote: True = clock mode, False = regular screen
         self.local = None                          # LocalTracker, for flights with no filed route
+        self.fa = None                             # FlightAware, optional last resort for destinations
 
     # ---- choosing the plane -------------------------------------------------
     def _is_emergency(self, a: Aircraft) -> bool:
@@ -116,9 +118,9 @@ class Brain:
 
         # remember everything we see for today's tally
         for a in planes:
-            r = self._route(routes, a)
-            self.stats.record(a.hex, self._flight_text(a), r.destination.iata if r else "", a.type_code,
-                              a.dist_nm, a.alt_ft, r.destination.city if r else "")
+            w = where(a, routes, self.local, self.fa, now)
+            self.stats.record(a.hex, self._flight_text(a), w.dest_code, a.type_code,
+                              a.dist_nm, a.alt_ft, w.dest_city if w.dest_code else "")
 
         self.overhead = self._pick_overhead(planes, now)
         if planes:
@@ -214,21 +216,9 @@ class Brain:
                           len(names.short_type(tt[0])) if tt else 4)]
         return m
 
-    def _is_local(self, a) -> bool:
-        """No filed route and flying low: a local flight we can describe from its own movements."""
-        return self.local is not None and (a.alt_ft is None or a.alt_ft < 8000)
-
-    @staticmethod
-    def _route(routes, a) -> Route | None:
-        """The filed route, but only if this plane is actually somewhere along it."""
-        r = routes.get(a.callsign) if a.callsign else None
-        if r and not geo.on_route((r.origin.lat, r.origin.lon), (r.destination.lat, r.destination.lon), (a.lat, a.lon)):
-            return None
-        return r
-
     def _flight(self, m: Model, planes, routes, now: float) -> Model:
         a = self.overhead
-        r: Route | None = self._route(routes, a)
+        w = where(a, routes, self.local, self.fa, now)
         m.flight = self._flight_text(a)
         m.aircraft = names.aircraft_name(a.type_code) or "UNKNOWN"
         m.heli = names.is_helicopter(a.type_code, getattr(a, "category", ""))
@@ -243,33 +233,15 @@ class Brain:
             m.dot, m.reason = BLUE, "Military"
         elif any(a.callsign.startswith(p) for p in self.s.medevac_prefixes):
             m.dot, m.reason = YELLOW, "Medevac"
-        if r:
-            m.dest = r.destination.city
-            p = geo.progress((r.origin.lat, r.origin.lon), (r.destination.lat, r.destination.lon), (a.lat, a.lon))
-            m.route = (r.origin.iata, r.origin.city, r.destination.iata, r.destination.city, p)
-        elif self._is_local(a):
-            org, dst = self.local.origin_of(a), self.local.destination_of(a)
-            m.dest = dst.city
-            if org and org != dst:
-                p = geo.progress((org.lat, org.lon), (dst.lat, dst.lon), (a.lat, a.lon))
-                m.route = (org.code, org.city, dst.code, dst.city, p)
-            elif org:
-                m.route = (org.code, org.city, dst.code, dst.city, 0.5)
-            else:
-                m.route = ("OTT", "Local", dst.code, dst.city, 0.5)
-        else:
-            m.dest = "Unknown"
-            m.route_note = "Route not published"
+        m.dest, m.route, m.route_note = w.dest_city, w.route, w.note
         # table: others by distance, refreshed once a minute; altitude rounded to 100 ft
         if now - self.table_at >= self.s.table_refresh_seconds or not self._table_valid(planes):
             others = sorted((p for p in planes if p.hex != a.hex), key=lambda p: p.dist_nm)[:4]
             self.table = []
             for p in others:
-                pr = self._route(routes, p)
                 alt = "" if p.alt_ft is None else f"{int(round(p.alt_ft / 100) * 100):,}"
                 d = f"{p.dist_nm:.1f}" if p.dist_nm < 10 else f"{int(round(p.dist_nm))}"
-                no_route = self.local.destination_of(p).city if self._is_local(p) else "Unknown"
-                self.table.append((p.hex, self._flight_text(p), pr.destination.city if pr else no_route,
+                self.table.append((p.hex, self._flight_text(p), where(p, routes, self.local, self.fa, now).dest_city,
                                    names.short_type(p.type_code), alt, d))
             self.table_at = now
         m.rows = [row[1:] for row in self.table if row[0] != a.hex]

@@ -12,6 +12,7 @@ from .sources import FlightFeed, RouteCache, WeatherFeed
 from .local import LocalTracker
 from .unknown import UnknownTypes
 from .typelookup import TypeLookup
+from .flightaware import FlightAware
 from .stats import Stats
 
 log = logging.getLogger("overhead")
@@ -27,6 +28,7 @@ class Data:
         self.ok_at = 0.0
         self.version = 0
         self.local = LocalTracker()
+        self.fa = None
         if use_demo:
             self.routes, self.wx = demo.DemoRoutes(), demo.weather()
             self.scenes = list(demo.SCENARIOS)
@@ -35,6 +37,7 @@ class Data:
             self.feed, self.routes, self.wxfeed = FlightFeed(s), RouteCache(s), WeatherFeed(s)
             self.unknown = UnknownTypes()
             self.types = TypeLookup()
+            self.fa = FlightAware(s)
             self.wx = self.wxfeed.last
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -54,6 +57,7 @@ class Data:
                 self.types.fill(self.feed.all)     # look up types the feed left out
                 self.unknown.observe(self.feed.all)
                 self.routes.lookup_many(planes)
+                self.fa.lookup_many(planes, self.routes, self.local)
                 with self.lock:
                     self.planes, self.ok_at = planes, self.feed.last_ok
                     self.version += 1
@@ -94,6 +98,7 @@ def run(args) -> None:
     data = Data(s, args.demo)
     br = brain.Brain(s, stats)
     br.local = data.local
+    br.fa = data.fa
     ui = load_ui_state()
     orientation = "landscape"   # the board is landscape only
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)

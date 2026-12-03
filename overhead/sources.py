@@ -165,6 +165,7 @@ class RouteCache:
     TTL_OK = 12 * 3600      # a found route
     TTL_MULTI = 3600        # a multi-leg route (the leg was chosen from the plane's position)
     TTL_NONE = 3 * 3600     # both services said "unknown"
+    KEEP = 7 * 86400        # a route once found is remembered a week (flights repeat daily)
     RETRY = 120             # wait after a failed request
     BATCH = 50
 
@@ -186,15 +187,31 @@ class RouteCache:
 
     # -- reading (never waits on the network) ---------------------------------------
     def get(self, callsign: str) -> Route | None:
+        """The route on file, or the one this callsign flew in the past week (the board checks it fits)."""
         hit = self.cache.get(callsign)
-        return self._route(hit.get("r")) if hit else None
+        if not hit:
+            return None
+        return self._route(hit.get("r") or (hit.get("last") if time.time() - hit.get("last_t", 0) < self.KEEP
+                                            else None))
+
+    def said_unknown(self, callsign: str) -> bool:
+        """Both free services have answered and neither knows this flight."""
+        hit = self.cache.get(callsign)
+        return bool(hit) and hit.get("r") is None and self._fresh(callsign, time.time())
 
     def _fresh(self, callsign: str, now: float) -> bool:
         hit = self.cache.get(callsign)
         return bool(hit) and now - hit.get("t", 0) < hit.get("ttl", self.TTL_OK)
 
     def _store(self, callsign: str, rec: dict | None, ttl: float, now: float) -> None:
-        self.cache[callsign] = {"v": self.VERSION, "t": now, "ttl": ttl, "r": rec}
+        old = self.cache.get(callsign) or {}
+        e = {"v": self.VERSION, "t": now, "ttl": ttl, "r": rec}
+        if rec:
+            e["last"], e["last_t"] = rec, now
+        elif old.get("r") or old.get("last"):        # keep what it flew before, for a week
+            e["last"] = old.get("r") or old.get("last")
+            e["last_t"] = old.get("t", now) if old.get("r") else old.get("last_t", now)
+        self.cache[callsign] = e
         self.retry_at.pop(callsign, None)
         self.dirty = True
 
@@ -320,7 +337,8 @@ class RouteCache:
         if not self.dirty:
             return
         now = time.time()
-        self.cache = {k: v for k, v in self.cache.items() if now - v.get("t", 0) < v.get("ttl", self.TTL_OK)}
+        self.cache = {k: v for k, v in self.cache.items()
+                      if now - v.get("t", 0) < v.get("ttl", self.TTL_OK) or now - v.get("last_t", 0) < self.KEEP}
         config.STATE_DIR.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.cache))
         self.dirty = False

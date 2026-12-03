@@ -40,6 +40,8 @@ class Settings:
     feed_routeset: str = "https://api.adsb.lol/api/0/routeset"
     feed_metar: str = ""
     poll_seconds: float = 15
+    flightaware_key: str = ""
+    flightaware_monthly_cap: int = 900
 
 
 def load(path: pathlib.Path | None = None) -> Settings:
@@ -71,4 +73,7 @@ def load(path: pathlib.Path | None = None) -> Settings:
     s.feed_routeset = feeds.get("routeset", s.feed_routeset)
     s.feed_metar = feeds.get("metar", "")
     s.poll_seconds = float(feeds.get("poll_seconds", s.poll_seconds))
+    fa = raw.get("flightaware", {})
+    s.flightaware_key = str(fa.get("key", ""))
+    s.flightaware_monthly_cap = int(fa.get("monthly_cap", s.flightaware_monthly_cap))
     return s
