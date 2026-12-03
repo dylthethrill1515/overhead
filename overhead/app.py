@@ -11,6 +11,7 @@ from . import brain, config, demo, layout, render_pil
 from .sources import FlightFeed, RouteCache, WeatherFeed
 from .local import LocalTracker
 from .unknown import UnknownTypes
+from .typelookup import TypeLookup
 from .stats import Stats
 
 log = logging.getLogger("overhead")
@@ -33,6 +34,7 @@ class Data:
         else:
             self.feed, self.routes, self.wxfeed = FlightFeed(s), RouteCache(s), WeatherFeed(s)
             self.unknown = UnknownTypes()
+            self.types = TypeLookup()
             self.wx = self.wxfeed.last
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -49,6 +51,7 @@ class Data:
             planes = self.feed.fetch()
             if planes is not None:
                 self.local.observe(self.feed.all)
+                self.types.fill(self.feed.all)     # look up types the feed left out
                 self.unknown.observe(self.feed.all)
                 self.routes.lookup_many(planes)
                 with self.lock:
