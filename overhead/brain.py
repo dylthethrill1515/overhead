@@ -9,7 +9,8 @@ from . import config, geo, names
 from .where import where
 from .sources import Aircraft, Route, Weather
 
-GREEN, YELLOW, RED, BLUE = "#30D158", "#F5C518", "#FF453A", "#4D8DFF"
+# Status colours. YELLOW here is one step off the yellow accent so a theme can colour them separately.
+GREEN, YELLOW, RED, BLUE = "#30D158", "#F5C519", "#FF453A", "#4D8DFF"
 
 
 @dataclass

@@ -9,10 +9,13 @@ from dataclasses import dataclass, field
 
 WHITE, BLACK, TILE_BG, YELLOW = "#FFFFFF", "#000000", "#161616", "#F5C518"
 
+THEME = "dark"   # set by render_pil.set_theme
+
 # tile styles: (width, height, font size, corner radius)
 TILES_L = {"fx": (28, 40, 36, 3), "b10": (38, 54, 48, 4), "dx": (24, 40, 35, 3), "clk": (72, 100, 90, 6),
            "ac": (26, 36, 32, 3), "wl": (17, 24, 21, 2), "wx": (16, 22, 19, 2), "tw": (21, 28, 25, 2),
            "ck": (112, 158, 142, 8), "dt": (30, 42, 38, 3)}
+TILES_L["dxl"] = (24, 40, 32, 3)   # light theme destination: smaller letters so a W clears the tile edges
 TILES_P = dict(TILES_L, fx=(34, 48, 43, 3), ac=(30, 42, 37, 3), wl=(22, 31, 28, 3), tw=(14, 20, 18, 2),
                dx=(30, 44, 39, 3), ck=(80, 114, 102, 6))
 
@@ -329,14 +332,15 @@ def landscape(m, measure, name, coords) -> Scene:
         b.tiles("lead", pad, y_sec + 22, m.flight, "fx", 4, color=YELLOW)
         b.tiles("second", pad, y_sec + 68, m.aircraft.upper()[:10], "b10", 4, count=10)
     # right column
-    rx = W - pad - 262
+    dstyle, dgap = ("dxl", 4) if THEME == "light" else ("dx", 2)
+    rx = W - pad - max(262, b.group_w(dstyle, 10, dgap) + 4)
     title = "Today so far" if raw else ("Flight type & conditions" if not m.route else "Destination & flight conditions")
     b.text(rx, y_sec + 9, title, 8.5, "semibold", 0.13)
     if raw:
-        b.tiles("dest", rx, y_sec + 22, m.stat, "dx", 2, yellow_to=m.stat.find(" "))
+        b.tiles("dest", rx, y_sec + 22, m.stat, dstyle, dgap, yellow_to=m.stat.find(" "))
     else:
         from .names import short_city
-        b.tiles("dest", rx, y_sec + 22, short_city(m.dest), "dx", 2)
+        b.tiles("dest", rx, y_sec + 22, short_city(m.dest), dstyle, dgap)
     style, lsize = ("wx", 9) if raw else ("wl", 10)
     cells = m.readout
     widths = []

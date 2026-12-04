@@ -44,7 +44,12 @@ THEMES = {
     "light": {"#FFFFFF": "#1F2E45",   # text and lines -> deep navy
               "#000000": "#D5DDE7",   # background -> soft blue-grey
               "#161616": "#E1E7EE",   # tiles -> a little lighter than the background
-              "#F5C518": "#3F5F87"},  # yellow accent -> deep blue
+              "#F5C518": "#3F5F87",   # yellow accent -> deep blue
+              # status dots, darkened so they stand out on the light background
+              "#30D158": "#1A7F37",   # green
+              "#F5C519": "#A3650F",   # amber (warnings, medevac)
+              "#FF453A": "#C62828",   # red
+              "#4D8DFF": "#1F5FD1"},  # blue (military)
 }
 PALETTE: dict[str, str] = {}
 SEAM = {"dark": 1.0, "light": 0.0}   # line between a tile's top and bottom half, in design px (0 = none)
@@ -55,6 +60,8 @@ def set_theme(name: str) -> None:
     PALETTE.clear()
     PALETTE.update(THEMES.get((name or "dark").lower(), {}))
     _seam[0] = SEAM.get((name or "dark").lower(), 1.0)
+    from . import layout
+    layout.THEME = (name or "dark").lower()
     _face_cache_clear()
 
 
