@@ -43,15 +43,18 @@ THEMES = {
     "dark": {},
     "light": {"#FFFFFF": "#1F2E45",   # text and lines -> deep navy
               "#000000": "#D5DDE7",   # background -> soft blue-grey
-              "#161616": "#EEF2F6",   # tiles -> pale
+              "#161616": "#E1E7EE",   # tiles -> a little lighter than the background
               "#F5C518": "#3F5F87"},  # yellow accent -> deep blue
 }
 PALETTE: dict[str, str] = {}
+SEAM = {"dark": 1.0, "light": 0.5}   # gap between a tile's top and bottom half, in design px
+_seam = [1.0]
 
 
 def set_theme(name: str) -> None:
     PALETTE.clear()
     PALETTE.update(THEMES.get((name or "dark").lower(), {}))
+    _seam[0] = SEAM.get((name or "dark").lower(), 1.0)
     _face_cache_clear()
 
 
@@ -204,7 +207,7 @@ class Painter:
 
     def hinge(self, img: Image.Image, dim: float = 1.0) -> None:
         w, h = img.size
-        th = max(1, round(self.k))
+        th = max(1, round(self.k * _seam[0]))
         ImageDraw.Draw(img).rectangle([0, h // 2 - th // 2, w - 1, h // 2 - th // 2 + th - 1], fill=rgb(BG, dim))
 
     def tile_still(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
