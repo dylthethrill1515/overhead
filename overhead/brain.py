@@ -30,6 +30,8 @@ class Model:
     rows: list = field(default_factory=list)      # table rows (tuples of strings)
     seen_table: bool = False
     clock: str = "00:00"
+    clock12: str = "12:00"          # Board 3: 12-hour time ("2:55") ...
+    ampm: str = "PM"                # ... and AM/PM
     date: str = ""
     date_tiles: str = ""
     temp: str = ""
@@ -113,6 +115,8 @@ class Brain:
         planes = planes or []
         m = Model()
         m.clock = local.strftime("%H:%M")
+        m.clock12 = f"{local.hour % 12 or 12}:{local.minute:02d}"
+        m.ampm = "AM" if local.hour < 12 else "PM"
         m.date = local.strftime("%a, %b ") + str(local.day)
         m.date_tiles = local.strftime("%a %b ").upper() + str(local.day)
         m.temp = _temp_text(wx.temp_c)

@@ -67,3 +67,14 @@ pygame.display.screen.img.save("/tmp/overhead-test-disp_port_mid.png")
 for t in range(210, 300): d.tick(t / 10)
 pygame.display.screen.img.save("/tmp/overhead-test-disp_port_end.png")
 print("display ok", pygame.display.screen.img.size, "updates", pygame.display.updates)
+
+# Board 2 / Board 3 draw with and without a route, and with no altitude
+from overhead import layout, render_pil
+from overhead.brain import Model
+for bd in ("board2", "board3"):
+    for route in (None, ("YOW", "Ottawa", "YTZ", "Billy Bishop", 0.3)):
+        mm = Model(flight="AC 123", aircraft="AIRBUS-220", route=route, route_note="Westbound", alt_text="", dist_text="0.4",
+                   readout=[("Temp", "-2°C", "#30D158"), ("Wind", "W28G40", "#F5C519"), ("Vis", "15SM", "#30D158")])
+        sc = layout.landscape(mm, render_pil.measure, "Kanata", "45.32° N 75.91° W", bd)
+        assert sc.tiles and all(0 <= t.x and t.x + t.w <= 800 and t.y + t.h <= 500 for t in sc.tiles), bd
+print("board 2/3 ok")

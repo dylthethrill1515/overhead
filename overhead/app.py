@@ -80,10 +80,15 @@ def save_ui_state(state: dict) -> None:
     (config.STATE_DIR / "ui.json").write_text(json.dumps(state))
 
 
-def make_scene(model, orientation: str, s: config.Settings):
+# What the remote cycles through, in order. The last one is clock mode.
+SCREENS = ("busy", "board2", "board3", "clock")
+
+
+def make_scene(model, orientation: str, s: config.Settings, board: str = "busy"):
     coords = layout.coords_text(s.lat, s.lon)
-    fn = layout.portrait if orientation == "portrait" else layout.landscape
-    return fn(model, render_pil.measure, s.name, coords)
+    if orientation == "portrait":
+        return layout.portrait(model, render_pil.measure, s.name, coords)
+    return layout.landscape(model, render_pil.measure, s.name, coords, board)
 
 
 def run(args) -> None:
@@ -100,6 +105,7 @@ def run(args) -> None:
     br.local = data.local
     br.fa = data.fa
     ui = load_ui_state()
+    board = ui.get("board") if ui.get("board") in SCREENS[:-1] else "busy"
     orientation = "landscape"   # the board is landscape only
     render_pil.set_theme(s.theme)
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
@@ -117,11 +123,22 @@ def run(args) -> None:
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_c:
                 actions.append("clock")
         for act in actions:
-            if act == "clock":
+            if act == "clock":   # one press = next screen: busy sky → Board 2 → Board 3 → clock mode → ...
                 showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
-                br.clock_override = not showing_clock
+                cur = len(SCREENS) - 1 if showing_clock else SCREENS.index(board)
+                nxt = SCREENS[(cur + 1) % len(SCREENS)]
+                if nxt == "clock":
+                    br.clock_override = True
+                else:
+                    board, br.clock_override = nxt, False
+                    ui["board"] = board
+                    try:
+                        save_ui_state(ui)
+                    except OSError:
+                        pass
                 override_until = now + 3600
                 built_at = 0
+                log.info("remote: %s", nxt)
         if br.clock_override is not None and now > override_until:
             br.clock_override = None
         cur_minute = time.strftime("%H:%M")
@@ -130,7 +147,7 @@ def run(args) -> None:
                 planes, ok_at, seen_version = list(data.planes), data.ok_at, data.version
             try:
                 model = br.build(planes, data.routes, data.wx, ok_at, now)
-                disp.show(make_scene(model, orientation, s), now)
+                disp.show(make_scene(model, orientation, s, board), now)
             except Exception:  # one bad frame shouldn't blank the board: keep the last picture, log it
                 log.exception("could not draw this update; keeping the previous screen")
             built_at, minute = now, cur_minute
@@ -159,9 +176,12 @@ def screenshots(out: str) -> None:
                 br.clock_override = True
             when = local.replace(hour=23, minute=30) if name == "night" else local
             model = br.build(planes or [], routes, wx, time.time(), local=when)
-            sc = make_scene(model, orient, s)
-            p = render_pil.Painter(min(W / sc.width, H / sc.height))
-            p.frame(sc).save(outp / f"{orient}-{name}.png")
+            boards = ("busy", "board2", "board3") if orient == "landscape" and model.kind == "flight" else ("busy",)
+            for bd in boards:
+                sc = make_scene(model, orient, s, bd)
+                p = render_pil.Painter(min(W / sc.width, H / sc.height))
+                tag = "" if bd == "busy" else f"-{bd}"
+                p.frame(sc).save(outp / f"{orient}-{name}{tag}.png")
 
 
 def main() -> None:

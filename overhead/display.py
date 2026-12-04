@@ -72,7 +72,7 @@ class Display:
         pygame.mouse.set_visible(False)
         if windowed:
             self.screen = pygame.display.set_mode(windowed)
-            pygame.display.set_caption("Overhead — preview (o: orientation, c: clock, q: quit)")
+            pygame.display.set_caption("Overhead — preview (c: next screen, q: quit)")
         else:
             try:
                 self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
