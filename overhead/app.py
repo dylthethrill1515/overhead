@@ -101,6 +101,7 @@ def run(args) -> None:
     br.fa = data.fa
     ui = load_ui_state()
     orientation = "landscape"   # the board is landscape only
+    render_pil.set_theme(s.theme)
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
     remote = Remote()
     built_at, seen_version, minute = 0.0, -1, ""

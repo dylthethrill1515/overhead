@@ -7,6 +7,7 @@ import pygame
 from PIL import Image
 
 from .animate import Animator
+from . import render_pil
 from .render_pil import Painter
 
 Q_STEPS = 10  # flap positions per flip (cached, so repeated letters cost nothing)
@@ -163,7 +164,7 @@ class Display:
     def _paint_all(self, now: float) -> None:
         sc = self.scene
         bg = self._surf(self.painter.background(sc))
-        self.screen.fill((0, 0, 0))
+        self.screen.fill(render_pil.rgb("#000000", sc.dim))
         self.screen.blit(self._rotate(bg), self._place(0, 0, bg.get_width(), bg.get_height()))
         for t in sc.tiles:
             self._draw_tile(t, now, force=True)

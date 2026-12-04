@@ -25,6 +25,7 @@ class Settings:
     radius_nm: float = 15
     station: str = "CYOW"
     orientation: str = "landscape"
+    theme: str = "dark"
     portrait_rotation: int = 90
     night_start: int = 23 * 60
     night_end: int = 6 * 60
@@ -58,6 +59,7 @@ def load(path: pathlib.Path | None = None) -> Settings:
     s.radius_nm = float(loc.get("radius_nm", s.radius_nm))
     s.station = wx.get("station", s.station)
     s.orientation = disp.get("orientation", s.orientation)
+    s.theme = str(disp.get("theme", s.theme)).lower()
     s.portrait_rotation = int(disp.get("portrait_rotation", s.portrait_rotation))
     s.night_start = _hhmm(disp.get("night_start", "23:00"))
     s.night_end = _hhmm(disp.get("night_end", "06:00"))

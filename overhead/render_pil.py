@@ -11,7 +11,7 @@ import pathlib
 from PIL import Image, ImageDraw, ImageFont
 
 from . import config
-from .layout import Dashed, Dot, Plane, Poly, Rect, Scene, Text, Tile, TILE_BG
+from .layout import BLACK as BG, Dashed, Dot, Plane, Poly, Rect, Scene, Text, Tile, TILE_BG
 
 FONT_DIR = config.ROOT / "fonts"
 FONT_FILES = {
@@ -38,8 +38,25 @@ def font(kind: str, px: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(_font_path(kind), max(1, px))
 
 
+# Colour themes. The layout is written in the original dark colours; a theme swaps them as they are drawn.
+THEMES = {
+    "dark": {},
+    "light": {"#FFFFFF": "#1F2E45",   # text and lines -> deep navy
+              "#000000": "#D5DDE7",   # background -> soft blue-grey
+              "#161616": "#EEF2F6",   # tiles -> pale
+              "#F5C518": "#3F5F87"},  # yellow accent -> deep blue
+}
+PALETTE: dict[str, str] = {}
+
+
+def set_theme(name: str) -> None:
+    PALETTE.clear()
+    PALETTE.update(THEMES.get((name or "dark").lower(), {}))
+    _face_cache_clear()
+
+
 def rgb(hex_colour: str, dim: float = 1.0) -> tuple[int, int, int]:
-    h = hex_colour.lstrip("#")
+    h = PALETTE.get(hex_colour.upper(), hex_colour).lstrip("#")
     return tuple(int(int(h[i:i + 2], 16) * dim) for i in (0, 2, 4))
 
 
@@ -83,7 +100,7 @@ class Painter:
     # --- static layer -----------------------------------------------------
     def background(self, sc: Scene) -> Image.Image:
         k = self.k
-        img = Image.new("RGB", (round(sc.width * k), round(sc.height * k)), (0, 0, 0))
+        img = Image.new("RGB", (round(sc.width * k), round(sc.height * k)), rgb(BG, sc.dim))
         d = ImageDraw.Draw(img)
         for it in sc.items:
             if isinstance(it, Text):
@@ -108,7 +125,7 @@ class Painter:
             elif isinstance(it, Plane) and it.heli:
                 r = it.size / 2
                 box = ((it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k)
-                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=(0, 0, 0))
+                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=rgb(BG, sc.dim))
                 s = it.size / 24
                 X = lambda v: (it.cx - r + v * s) * k
                 Y = lambda v: (it.cy - r + v * s) * k
@@ -127,7 +144,7 @@ class Painter:
             elif isinstance(it, Plane):
                 r = it.size / 2
                 box = ((it.cx - r) * k, (it.cy - r) * k, (it.cx + r) * k, (it.cy + r) * k)
-                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=(0, 0, 0))
+                d.rectangle([int(box[0]), int(box[1]), int(box[2]) + 1, int(box[3]) + 1], fill=rgb(BG, sc.dim))
                 s = it.size / 24
                 pts = [((it.cx - r + x * s) * k, (it.cy - r + y * s) * k) for x, y in PLANE]
                 _smooth(img, box, rgb(it.color, sc.dim),
@@ -155,9 +172,9 @@ class Painter:
         return round(t.w * self.k), round(t.h * self.k)
 
     @functools.lru_cache(maxsize=2048)
-    def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple) -> Image.Image:
-        img = Image.new("RGB", (w, h), (0, 0, 0))
-        img.paste(Image.new("RGB", (w, h), TILE_BG_RGB), (0, 0), _round_mask(w, h, radius))
+    def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple, bg: tuple, tile: tuple) -> Image.Image:
+        img = Image.new("RGB", (w, h), bg)
+        img.paste(Image.new("RGB", (w, h), tile), (0, 0), _round_mask(w, h, radius))
         d = ImageDraw.Draw(img)
         if ch.strip():
             d.text((w / 2, h / 2), ch, font=font("tile", font_px), fill=colour, anchor="mm")
@@ -166,7 +183,7 @@ class Painter:
     def face(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
         w, h = self.tile_size(t)
         return self._face(w, h, max(1, round(t.radius * self.k)), round(t.font * self.k), ch if ch is not None else t.char,
-                          rgb(t.color, dim))
+                          rgb(t.color, dim), rgb(BG, dim), rgb(TILE_BG, dim))
 
     def flap_frame(self, t: Tile, cur: str, nxt: str, q: float, dim: float = 1.0) -> Image.Image:
         """One animation frame of a flap turning from `cur` to `nxt`; q runs 0..1."""
@@ -182,17 +199,17 @@ class Painter:
         else:                                                  # new bottom half swings down from the hinge
             fh = max(1, round((h - mid) * (1 - (1 - (q - 0.5) / 0.5) ** 2)))
             out.paste(b.crop((0, mid, w, h)).resize((w, fh)), (0, mid))
-        self.hinge(out)
+        self.hinge(out, dim)
         return out
 
-    def hinge(self, img: Image.Image) -> None:
+    def hinge(self, img: Image.Image, dim: float = 1.0) -> None:
         w, h = img.size
         th = max(1, round(self.k))
-        ImageDraw.Draw(img).rectangle([0, h // 2 - th // 2, w - 1, h // 2 - th // 2 + th - 1], fill=(0, 0, 0))
+        ImageDraw.Draw(img).rectangle([0, h // 2 - th // 2, w - 1, h // 2 - th // 2 + th - 1], fill=rgb(BG, dim))
 
     def tile_still(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
         img = self.face(t, ch, dim).copy()
-        self.hinge(img)
+        self.hinge(img, dim)
         return img
 
     # --- whole frame (screenshots and tests) ---------------------------------------
@@ -204,4 +221,10 @@ class Painter:
         return img
 
 
-TILE_BG_RGB = rgb(TILE_BG)
+
+
+def _face_cache_clear() -> None:
+    try:
+        Painter._face.cache_clear()
+    except NameError:   # called before the class exists
+        pass
