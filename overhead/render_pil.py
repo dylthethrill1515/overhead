@@ -47,7 +47,7 @@ THEMES = {
               "#F5C518": "#3F5F87"},  # yellow accent -> deep blue
 }
 PALETTE: dict[str, str] = {}
-SEAM = {"dark": 1.0, "light": 0.5}   # gap between a tile's top and bottom half, in design px
+SEAM = {"dark": 1.0, "light": 0.0}   # line between a tile's top and bottom half, in design px (0 = none)
 _seam = [1.0]
 
 
@@ -206,6 +206,8 @@ class Painter:
         return out
 
     def hinge(self, img: Image.Image, dim: float = 1.0) -> None:
+        if _seam[0] <= 0:
+            return
         w, h = img.size
         th = max(1, round(self.k * _seam[0]))
         ImageDraw.Draw(img).rectangle([0, h // 2 - th // 2, w - 1, h // 2 - th // 2 + th - 1], fill=rgb(BG, dim))
