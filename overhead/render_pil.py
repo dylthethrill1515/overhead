@@ -50,18 +50,27 @@ THEMES = {
               "#F5C519": "#A3650F",   # amber (warnings, medevac)
               "#FF453A": "#C62828",   # red
               "#4D8DFF": "#1F5FD1"},  # blue (military)
+    # light theme at night (NIGHT MODE): deep night-blue, so the screen isn't a bright panel in the dark
+    "light-night": {"#FFFFFF": "#9FB0C6",   # text -> soft blue-grey
+                    "#000000": "#141B26",   # background -> deep navy
+                    "#161616": "#1D2634",   # tiles -> a little lighter navy
+                    "#F5C518": "#6E8DB6"},  # accent -> muted blue
 }
 PALETTE: dict[str, str] = {}
-SEAM = {"dark": 1.0, "light": 0.0}   # line between a tile's top and bottom half, in design px (0 = none)
+SEAM = {"dark": 1.0, "light": 0.0, "light-night": 0.0}   # line between a tile's top and bottom half, in design px (0 = none)
 _seam = [1.0]
 
 
+CURRENT = ["dark"]   # the theme in use
+
+
 def set_theme(name: str) -> None:
+    CURRENT[0] = (name or "dark").lower()
     PALETTE.clear()
     PALETTE.update(THEMES.get((name or "dark").lower(), {}))
     _seam[0] = SEAM.get((name or "dark").lower(), 1.0)
     from . import layout
-    layout.THEME = (name or "dark").lower()
+    layout.THEME = (name or "dark").lower().split("-")[0]   # "light-night" lays out like "light"
     _face_cache_clear()
 
 

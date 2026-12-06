@@ -78,3 +78,11 @@ for bd in ("board2", "board3"):
         sc = layout.landscape(mm, render_pil.measure, "Kanata", "45.32° N 75.91° W", bd)
         assert sc.tiles and all(0 <= t.x and t.x + t.w <= 800 and t.y + t.h <= 500 for t in sc.tiles), bd
 print("board 2/3 ok")
+
+# light theme: night mode switches to the dark night colours, and back
+from overhead import app
+assert app.night_theme("light", "night") == "light-night" and app.night_theme("light", "clock") == "light"
+assert app.night_theme("dark", "night") == "dark"
+render_pil.set_theme("light-night"); assert layout.THEME == "light" and render_pil.rgb("#000000") == (0x14, 0x1B, 0x26)
+render_pil.set_theme("dark")
+print("night theme ok")

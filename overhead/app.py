@@ -80,6 +80,11 @@ def save_ui_state(state: dict) -> None:
     (config.STATE_DIR / "ui.json").write_text(json.dumps(state))
 
 
+def night_theme(theme: str, kind: str) -> str:
+    """The light theme uses its own dark colours for NIGHT MODE; every other case keeps the chosen theme."""
+    return "light-night" if (theme or "").lower() == "light" and kind == "night" else theme
+
+
 # What the remote cycles through, in order. The last one is clock mode.
 SCREENS = ("busy", "board2", "board3", "clock")
 
@@ -108,6 +113,7 @@ def run(args) -> None:
     board = ui.get("board") if ui.get("board") in SCREENS[:-1] else "busy"
     orientation = "landscape"   # the board is landscape only
     render_pil.set_theme(s.theme)
+    theme_now = s.theme
     disp = Display(windowed=(1200, 750) if args.preview else None, portrait_rotation=s.portrait_rotation)
     remote = Remote()
     built_at, seen_version, minute = 0.0, -1, ""
@@ -147,6 +153,12 @@ def run(args) -> None:
                 planes, ok_at, seen_version = list(data.planes), data.ok_at, data.version
             try:
                 model = br.build(planes, data.routes, data.wx, ok_at, now)
+                want = night_theme(s.theme, model.kind)
+                if want != theme_now:            # light theme: switch to the dark night colours and back
+                    render_pil.set_theme(want)
+                    disp._cache = {}             # tiles were drawn in the old colours
+                    disp.scene = None            # repaint everything
+                    theme_now = want
                 disp.show(make_scene(model, orientation, s, board), now)
             except Exception:  # one bad frame shouldn't blank the board: keep the last picture, log it
                 log.exception("could not draw this update; keeping the previous screen")
@@ -177,11 +189,14 @@ def screenshots(out: str) -> None:
             when = local.replace(hour=23, minute=30) if name == "night" else local
             model = br.build(planes or [], routes, wx, time.time(), local=when)
             boards = ("busy", "board2", "board3") if orient == "landscape" and model.kind == "flight" else ("busy",)
+            base = render_pil.CURRENT[0]
+            render_pil.set_theme(night_theme(base, model.kind))
             for bd in boards:
                 sc = make_scene(model, orient, s, bd)
                 p = render_pil.Painter(min(W / sc.width, H / sc.height))
                 tag = "" if bd == "busy" else f"-{bd}"
                 p.frame(sc).save(outp / f"{orient}-{name}{tag}.png")
+            render_pil.set_theme(base)
 
 
 def main() -> None:
