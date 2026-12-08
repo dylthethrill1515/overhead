@@ -108,6 +108,8 @@ BOARD = {
     "C414": "CESSNA-414", "CL2T": "SUPERSCOOP", "BE10": "KINGAIR100", "BT36": "BONANZA-36", "E300": "EXTRA-E300",
     "GLAS": "GLASAIR-II", "LJ40": "LEARJET-40", "M600": "PIPER-M600", "SERV": "GROUND-VEH", "SS2P": "THRUSH-S2R",
     "ULAC": "ULTRALIGHT", "WW24": "WESTWIND24",
+    "FA20": "FALCON-200", "AJET": "ALPHAJET-A", "B732": "BOEING-737", "BK17": "MBB-BK-117", "EA50": "ECLIPSE550",
+    "HA4T": "HAWKER4000", "LA4": "LAKEAMPHIB", "LJ70": "LEARJET-70",
 
     # --- Military, government and warbirds ---
     "C130": "HERCULES-H", "C295": "AIRBUS-295", "C17": "C-17-GLOBE", "K35R": "KC-135-TKR", "P3": "P-3-AURORA",
@@ -122,7 +124,7 @@ BOARD = {
 
 # Rotorcraft (helicopter icon on the route line). The feed's category "A7" also means helicopter.
 HELICOPTERS = {"EC35", "EC45", "EC30", "EC20", "EC55", "AS50", "AS55", "AS65", "A109", "A119", "A139", "A169", "AW39",
-               "S76", "S92", "H60", "H47", "EH10", "B06", "B206", "B407", "B412", "B429", "B212", "R22", "R44", "R66", "H500"}
+               "S76", "S92", "H60", "H47", "EH10", "B06", "B206", "B407", "B412", "B429", "B212", "R22", "R44", "R66", "H500", "BK17"}
 
 
 def board_name(name: str) -> str:
