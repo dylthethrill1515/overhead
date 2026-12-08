@@ -151,14 +151,18 @@ class Painter:
 
                 def heli(dd, ox, oy, ss):
                     q = lambda x0, y0, x1, y1: [(X(x0) - ox) * ss, (Y(y0) - oy) * ss, (X(x1) - ox) * ss, (Y(y1) - oy) * ss]
-                    dd.rectangle(q(3, 4, 20, 5.6), fill=255)        # rotor
-                    dd.rectangle(q(11, 5, 12.4, 8.5), fill=255)     # mast
+
+                    def bar(x0, y0, x1, y1):   # a part with fully rounded ends
+                        b = q(x0, y0, x1, y1)
+                        dd.rounded_rectangle(b, radius=min(b[2] - b[0], b[3] - b[1]) / 2, fill=255)
+                    bar(3, 4, 20, 5.6)           # rotor
+                    bar(11, 5, 12.4, 8.5)        # mast
                     dd.ellipse(q(6.8, 8, 19.2, 15.6), fill=255)     # cabin
-                    dd.rectangle(q(1.5, 10.6, 9, 12.4), fill=255)   # tail boom
-                    dd.rectangle(q(1, 8, 2.8, 13), fill=255)        # tail fin
-                    dd.rectangle(q(9.5, 15, 10.7, 17.6), fill=255)  # skid struts
-                    dd.rectangle(q(15, 15, 16.2, 17.6), fill=255)
-                    dd.rectangle(q(7.5, 17.2, 19, 18.6), fill=255)  # skid
+                    bar(1.5, 10.6, 9, 12.4)      # tail boom
+                    bar(1, 8, 2.8, 13)           # tail fin
+                    bar(9.5, 15, 10.7, 17.6)     # skid struts
+                    bar(15, 15, 16.2, 17.6)
+                    bar(7.5, 17.2, 19, 18.6)     # skid
                 _smooth(img, box, rgb(it.color, sc.dim), heli)
             elif isinstance(it, Plane):
                 r = it.size / 2
