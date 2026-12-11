@@ -194,6 +194,10 @@ class RouteCache:
         return self._route(hit.get("r") or (hit.get("last") if time.time() - hit.get("last_t", 0) < self.KEEP
                                             else None))
 
+    def answered(self, callsign: str) -> bool:
+        """The free services have answered for this flight (known or not), and the answer is still fresh."""
+        return self._fresh(callsign, time.time())
+
     def said_unknown(self, callsign: str) -> bool:
         """Both free services have answered and neither knows this flight."""
         hit = self.cache.get(callsign)

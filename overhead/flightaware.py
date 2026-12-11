@@ -101,8 +101,10 @@ class FlightAware:
                 continue                                    # asked today already
             if W.known_without_flightaware(a, routes, local):
                 continue
-            if not routes.said_unknown(cs):
+            if not routes.answered(cs):
                 continue                                    # the free services haven't answered yet
+            # Here the free services either don't know the flight, or gave a route the plane isn't on
+            # (common for regional flights that fly several legs under one number): ask FlightAware.
             self._ask(cs, today)
             return                                          # one per update: well under the rate limit
 

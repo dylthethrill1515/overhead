@@ -86,3 +86,18 @@ assert app.night_theme("dark", "night") == "dark"
 render_pil.set_theme("light-night"); assert layout.THEME == "light" and render_pil.rgb("#000000") == (0x14, 0x1B, 0x26)
 render_pil.set_theme("dark")
 print("night theme ok")
+
+# FlightAware is asked when the free route doesn't fit the plane (e.g. a multi-leg regional flight)
+from overhead import flightaware as FA
+class _R:
+    def __init__(s, ans): s.ans = ans
+    def answered(s, cs): return s.ans
+    def get(s, cs): return None
+class _A: callsign = "EDV5056"; dist_nm = 3; alt_ft = 30000; lat = 45.3; lon = -75.9; track = 270; vs = 0; vrate = 0
+f = FA.FlightAware.__new__(FA.FlightAware); f.key = "x"; f.cap = 900; f.pause_until = 0
+f.state = {"month": __import__("datetime").date.today().strftime("%Y-%m"), "used": 0, "cache": {}}
+asked = []; f._ask = lambda cs, day: asked.append(cs); f._month = lambda: None
+type(f).enabled = property(lambda s: True)
+f.lookup_many([_A()], _R(True), None); assert asked == ["EDV5056"], asked
+asked.clear(); f.lookup_many([_A()], _R(False), None); assert asked == []
+print("flightaware gate ok")
