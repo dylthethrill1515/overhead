@@ -30,6 +30,8 @@ class Settings:
     night_start: int = 23 * 60
     night_end: int = 6 * 60
     night_brightness: float = 0.25
+    evening_brightness: float = 0.70   # after sunset until sunrise (outside night mode); 1.0 turns it off
+    sunset_fade_minutes: float = 30
     clock_after_minutes: float = 15
     min_overhead_seconds: float = 20
     table_refresh_seconds: float = 60
@@ -64,6 +66,8 @@ def load(path: pathlib.Path | None = None) -> Settings:
     s.night_start = _hhmm(disp.get("night_start", "23:00"))
     s.night_end = _hhmm(disp.get("night_end", "06:00"))
     s.night_brightness = float(disp.get("night_brightness", s.night_brightness))
+    s.evening_brightness = float(disp.get("evening_brightness", s.evening_brightness))
+    s.sunset_fade_minutes = float(disp.get("sunset_fade_minutes", s.sunset_fade_minutes))
     s.clock_after_minutes = float(disp.get("clock_after_minutes", s.clock_after_minutes))
     s.min_overhead_seconds = float(beh.get("min_overhead_seconds", s.min_overhead_seconds))
     s.table_refresh_seconds = float(beh.get("table_refresh_seconds", s.table_refresh_seconds))

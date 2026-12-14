@@ -35,7 +35,7 @@ b3.last_plane_at = t0 - 16 * 60
 m = b3.build([], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock" and m.dim == 1.0 and len(m.clock_stats) == 3
 m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "night" and m.dim == 0.25
 b3.clock_override = False   # remote: regular screen, even at night
-m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "flight" and m.dim == 1.0
+m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=night); assert m.kind == "flight" and m.dim == s.evening_brightness   # after dark: evening level
 b3.clock_override = True    # remote: clock mode
 m = b3.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); assert m.kind == "clock"
 b3.clock_override = None
@@ -101,3 +101,22 @@ type(f).enabled = property(lambda s: True)
 f.lookup_many([_A()], _R(True), None); assert asked == ["EDV5056"], asked
 asked.clear(); f.lookup_many([_A()], _R(False), None); assert asked == []
 print("flightaware gate ok")
+
+# evening dimming: full by day, fades after sunset, back up after sunrise (Ottawa, Dec 14: 07:35 / 16:21)
+import datetime as _dt, zoneinfo as _zi
+from overhead import sun
+_tz = _zi.ZoneInfo("America/Toronto")
+_lv = lambda h, m: sun.daylight_level(_dt.datetime(2026, 12, 14, h, m, tzinfo=_tz), 45.32, -75.91, 0.7, 30)
+assert _lv(12, 0) == 1.0 and _lv(16, 35) == 0.85 and _lv(17, 0) == 0.7 and _lv(6, 30) == 0.7 and _lv(8, 30) == 1.0
+assert sun.daylight_level(_dt.datetime(2026, 12, 14, 20, 0, tzinfo=_tz), 45.32, -75.91, 1.0, 30) == 1.0   # turned off
+print("evening dimming ok")
+
+# FlightAware's aircraft type fills planes the feed sent with no type, and is remembered by aircraft
+class _P: callsign = "BAW9ZY"; type_code = ""; hex = "abc123"
+class _T:
+    def __init__(s): s.got = {}
+    def remember(s, h, t): s.got[h] = t
+f.state["cache"]["BAW9ZY"] = {"day": "x", "rec": None, "until": 0, "type": "B789"}
+_p, _t = _P(), _T(); f.fill_types([_p], _t)
+assert _p.type_code == "B789" and _t.got == {"abc123": "B789"}
+print("flightaware types ok")

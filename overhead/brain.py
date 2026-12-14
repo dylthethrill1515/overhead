@@ -5,7 +5,7 @@ import datetime as dt
 import time
 from dataclasses import dataclass, field
 
-from . import config, geo, names
+from . import config, geo, names, sun
 from .where import where
 from .sources import Aircraft, Route, Weather
 
@@ -148,12 +148,13 @@ class Brain:
         idle = (now - self.last_plane_at) / 60 >= self.s.clock_after_minutes
         if not alert:
             if self.clock_override is True or (self.clock_override is None and idle and not night):
-                m.dim = self.s.night_brightness if night else 1.0
+                m.dim = self.s.night_brightness if night else self._daylight(local)
                 return self._clock(m)
             if self.clock_override is None and night:
                 m.kind, m.dim = "night", self.s.night_brightness
                 return m
 
+        m.dim = self._daylight(local)
         self._weather_readout(m, wx, local)
         if self.overhead is None:
             return self._clear(m, now)
@@ -166,6 +167,10 @@ class Brain:
             return (config.STATE_DIR / "wifi-setup.txt").read_text().strip()
         except OSError:
             return ""
+
+    def _daylight(self, local: dt.datetime) -> float:
+        """Full brightness by day; a gentle fade to evening_brightness after sunset, back up after sunrise."""
+        return sun.daylight_level(local, self.s.lat, self.s.lon, self.s.evening_brightness, self.s.sunset_fade_minutes)
 
     def _is_night(self, local: dt.datetime) -> bool:
         t = local.hour * 60 + local.minute

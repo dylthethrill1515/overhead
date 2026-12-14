@@ -59,6 +59,13 @@ class TypeLookup:
         if self.dirty:
             self.save()
 
+    def remember(self, hex_: str, code: str) -> None:
+        """A type learned elsewhere (FlightAware): keep it for this aircraft."""
+        e = self.cache.get(hex_) or {}
+        if e.get("type") != code:
+            self.cache[hex_] = {"t": time.time(), "type": code, "reg": e.get("reg", ""), "desc": e.get("desc", "")}
+            self.dirty = True
+
     def _ask(self, hex_: str, now: float) -> dict | None:
         try:
             r = self.session.get(URL.format(hex=hex_), timeout=6)

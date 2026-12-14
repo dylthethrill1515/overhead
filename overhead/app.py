@@ -55,6 +55,7 @@ class Data:
             if planes is not None:
                 self.local.observe(self.feed.all)
                 self.types.fill(self.feed.all)     # look up types the feed left out
+                self.fa.fill_types(self.feed.all, self.types)   # ... or that FlightAware already told us
                 self.unknown.observe(self.feed.all)
                 self.routes.lookup_many(planes)
                 self.fa.lookup_many(planes, self.routes, self.local)

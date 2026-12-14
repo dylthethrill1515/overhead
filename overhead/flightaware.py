@@ -84,6 +84,19 @@ class FlightAware:
         rec["progress"] = progress
         return rec
 
+    def fill_types(self, planes, types=None) -> None:
+        """Give planes with no aircraft type the one FlightAware reported for their flight (no extra lookups).
+        `types` (the TypeLookup) remembers it by aircraft, so later sightings have it too."""
+        cache = self.state.get("cache", {})
+        for a in planes:
+            if a.type_code or not a.callsign:
+                continue
+            t = (cache.get(a.callsign.strip().upper()) or {}).get("type")
+            if t:
+                a.type_code = t
+                if types is not None and a.hex:
+                    types.remember(a.hex, t)
+
     # -- asking (from the background thread) ----------------------------------------
     def lookup_many(self, planes, routes, local) -> None:
         if not self.enabled or time.time() < self.pause_until:
@@ -125,13 +138,16 @@ class FlightAware:
         if r.status_code in (401, 403):
             log.warning("flightaware: the API key was refused (HTTP %s); check settings.toml", r.status_code)
             self.pause_until = now + 3600
-        rec = None
+        rec, actype = None, ""
         if r.status_code == 200:
             try:
                 flights = r.json().get("flights") or []
             except ValueError:
                 flights = []
             live = [f for f in flights if f.get("actual_off") and not f.get("actual_on")]
+            pick = live[0] if live else (flights[0] if flights else None)
+            if pick:
+                actype = str(pick.get("aircraft_type") or "").strip().upper()   # e.g. "E75L"; free with the answer
             if live:
                 f = live[0]
                 (oc, ocity), (dc, dcity) = _airport(f.get("origin")), _airport(f.get("destination"))
@@ -140,7 +156,7 @@ class FlightAware:
                            "off": _iso(f.get("actual_off")),
                            "on": _iso(f.get("estimated_on") or f.get("scheduled_on"))}
         until = (rec["on"] + 1800) if rec and rec.get("on") else now + 6 * 3600
-        self.state["cache"][cs] = {"day": today, "rec": rec, "until": until}
+        self.state["cache"][cs] = {"day": today, "rec": rec, "until": until, "type": actype}
         log.info("flightaware %s → %s (%d/%d this month)", cs, rec["dst_code"] if rec else "no route",
                  self.state["used"], self.cap)
         self._prune(now)

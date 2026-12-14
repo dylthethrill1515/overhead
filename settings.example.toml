@@ -17,6 +17,9 @@ station = "CYOW"
 night_start = "23:00"
 night_end = "06:00"
 night_brightness = 0.25
+# After sunset the board fades down to this brightness, and back up after sunrise (1.0 = off)
+evening_brightness = 0.70
+sunset_fade_minutes = 30
 # Show the clock after this many minutes with no planes in range.
 clock_after_minutes = 15
 
