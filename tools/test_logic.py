@@ -146,3 +146,22 @@ for i in range(60):
 for _ in range(5): u.observe(ps)
 assert u.types["(no type)"]["seen"] == 60, u.types["(no type)"]["seen"]
 print("unknown count ok")
+
+# unusual flights are featured over closer ordinary ones (emergency > military > medevac > helicopter > others)
+import copy as _cp
+_base = demo.SCENARIOS["busy"]
+def _mk(src, **kw):
+    x = _cp.copy(src)
+    for k, v in kw.items(): setattr(x, k, v)
+    return x
+_near = _mk(_base[0], hex="n1", dist_nm=1.0, military=False, squawk="", emergency="none", type_code="A320", category="")
+_heli = _mk(_base[0], hex="h1", dist_nm=9.0, military=False, squawk="", emergency="none", type_code="B407", callsign="CGXYZ", category="")
+_mil = _mk(_base[0], hex="m1", dist_nm=12.0, military=True, squawk="", emergency="none", type_code="C30J", callsign="CFC123", category="")
+_emg = _mk(_base[0], hex="e1", dist_nm=15.0, military=False, squawk="7700", emergency="none", type_code="A320", category="")
+bp = brain.Brain(s, st)
+assert bp._pick_overhead([_near, _heli], t0).hex == "h1"
+assert bp._pick_overhead([_near, _heli, _mil], t0 + 1).hex == "m1"          # more unusual: switches at once
+assert bp._pick_overhead([_near, _heli, _mil, _emg], t0 + 2).hex == "e1"
+assert bp._pick_overhead([_near, _heli, _mil], t0 + 200).hex == "m1"        # emergency gone: military next
+assert bp._pick_overhead([_near], t0 + 400).hex == "n1"
+print("featured priority ok")

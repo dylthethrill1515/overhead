@@ -92,17 +92,28 @@ class Brain:
     def _is_emergency(self, a: Aircraft) -> bool:
         return a.squawk in self.s.emergency_squawks or a.emergency not in ("none", "", "None")
 
+    def _priority(self, a: Aircraft) -> int:
+        """Unusual flights are featured before closer ordinary ones: emergency, military, medevac, helicopter."""
+        if self._is_emergency(a):
+            return 0
+        if a.military:
+            return 1
+        if a.callsign and any(a.callsign.startswith(p) for p in self.s.medevac_prefixes):
+            return 2
+        if names.is_helicopter(a.type_code, getattr(a, "category", "")):
+            return 3
+        return 4
+
     def _pick_overhead(self, planes: list[Aircraft], now: float) -> Aircraft | None:
         if not planes:
             return None
-        planes = sorted(planes, key=lambda a: a.dist_nm)
-        urgent = [a for a in planes if self._is_emergency(a)]
-        best = urgent[0] if urgent else planes[0]
+        best = min(planes, key=lambda a: (self._priority(a), a.dist_nm))
         cur = next((a for a in planes if self.overhead and a.hex == self.overhead.hex), None)
-        if cur and not urgent:
-            young = now - self.overhead_since < self.s.min_overhead_seconds
-            if young or best.dist_nm > cur.dist_nm - 1.5:
-                return cur
+        if cur:
+            pb, pc = self._priority(best), self._priority(cur)
+            if pb > pc or (pb == pc and (now - self.overhead_since < self.s.min_overhead_seconds
+                                         or best.dist_nm > cur.dist_nm - 1.5)):
+                return cur          # keep the featured plane unless something more unusual (or much closer) appears
         if not self.overhead or best.hex != self.overhead.hex:
             self.overhead_since = now
         return best
