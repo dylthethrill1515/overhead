@@ -120,3 +120,29 @@ f.state["cache"]["BAW9ZY"] = {"day": "x", "rec": None, "until": 0, "type": "B789
 _p, _t = _P(), _T(); f.fill_types([_p], _t)
 assert _p.type_code == "B789" and _t.got == {"abc123": "B789"}
 print("flightaware types ok")
+
+# smarter FlightAware: military callsigns and planes beyond the few the board shows are skipped
+class _M: callsign = "CFC4043"; dist_nm = 2; alt_ft = 20000; lat = 45.3; lon = -75.9; track = 0; vs = 0; vrate = 0
+asked.clear(); f.state["cache"] = {}; f.lookup_many([_M()], _R(True), None); assert asked == [], asked
+_far = []
+for i in range(6):
+    class _X: pass
+    x = _X(); x.callsign = f"EDV{5000+i}"; x.dist_nm = i; x.alt_ft = 30000; x.lat = 45.3; x.lon = -75.9; x.track = 0; x.vs = 0; x.vrate = 0
+    _far.append(x)
+asked.clear(); f.state["cache"] = {}
+for _ in range(8):
+    f.lookup_many(_far, _R(True), None)
+    for cs in asked: f.state["cache"][cs] = {"day": __import__("datetime").date.today().isoformat(), "rec": None, "until": 0}
+assert asked == ["EDV5000", "EDV5001", "EDV5002", "EDV5003"], asked
+print("smarter flightaware ok")
+
+# unknown-types log counts each aircraft once, even past the first 50
+from overhead import unknown as U
+u = U.UnknownTypes.__new__(U.UnknownTypes); u.types = {}; u.counted = set(); u.dirty = False; u.saved_at = 9e18; u.path = None
+class _Q: pass
+ps = []
+for i in range(60):
+    q = _Q(); q.type_code = ""; q.hex = f"h{i}"; q.callsign = ""; q.registration = ""; ps.append(q)
+for _ in range(5): u.observe(ps)
+assert u.types["(no type)"]["seen"] == 60, u.types["(no type)"]["seen"]
+print("unknown count ok")

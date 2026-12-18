@@ -27,6 +27,9 @@ log = logging.getLogger("overhead")
 
 URL = "https://aeroapi.flightaware.com/aeroapi/flights/{ident}"
 AIRLINE = re.compile(r"^[A-Z]{3}\d{1,4}[A-Z]{0,2}$")
+# Military and government callsigns: FlightAware never has their routes, so don't spend lookups on them.
+NO_ROUTES = {"CFC", "CAF", "RCH", "CNV", "PAT", "SAM", "RRR", "ASY", "GAF", "IAM", "FAF", "BAF", "NAF", "CTM"}
+SHOWN = 4   # only the planes the board shows: the one overhead and the nearest few in the table
 
 
 def _iso(t: str | None) -> float | None:
@@ -105,9 +108,9 @@ class FlightAware:
         if self.state["used"] >= self.cap:
             return
         today = dt.date.today().isoformat()
-        for a in sorted(planes, key=lambda p: p.dist_nm):
+        for a in sorted(planes, key=lambda p: p.dist_nm)[:SHOWN]:
             cs = (a.callsign or "").strip().upper()
-            if not AIRLINE.match(cs):
+            if not AIRLINE.match(cs) or cs[:3] in NO_ROUTES:
                 continue
             e = self.state["cache"].get(cs)
             if e and e.get("day") == today:

@@ -29,6 +29,11 @@ class UnknownTypes:
             self.types: dict = json.loads(self.path.read_text())
         except (OSError, ValueError):
             self.types = {}
+        self.counted: set = set()   # (type, aircraft) already counted since the board started
+        for e in self.types.values():   # undo the old over-count (it re-counted planes past the first 50)
+            if e.get("seen", 0) > 4 * max(1, len(e.get("planes", []))) and len(e.get("planes", [])) >= MAX_PLANES:
+                e["seen"] = len(e["planes"])
+                self.dirty = True
 
     def observe(self, planes) -> None:
         now = int(time.time())
@@ -41,9 +46,12 @@ class UnknownTypes:
             if code and not e.get("desc") and getattr(a, "desc", ""):
                 e["desc"] = a.desc
             e["shows"] = names.aircraft_name(code) or "UNKNOWN"
-            if a.hex not in e["planes"]:
+            if a.hex not in e["planes"] and (key, a.hex) not in self.counted:
                 if len(e["planes"]) < MAX_PLANES:
                     e["planes"].append(a.hex)
+                if len(self.counted) > 50000:
+                    self.counted.clear()
+                self.counted.add((key, a.hex))
                 e["seen"] += 1
                 e["example"] = " ".join(x for x in (a.callsign, a.registration) if x)
                 self.dirty = True
