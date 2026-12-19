@@ -78,6 +78,16 @@ class Poly:
 
 
 @dataclass
+class Picture:
+    path: str
+    x: float
+    y: float
+    w: float
+    h: float
+    stamp: float = 0.0      # file's modified time, so a new photo is redrawn
+
+
+@dataclass
 class Tile:
     key: str
     x: float
@@ -330,6 +340,8 @@ def landscape(m, measure, name, coords, board="busy") -> Scene:
         return _clock_mode(b, m, W, H, pad, name, coords)
     if m.kind == "night":
         return _clock(b, m, W, H, pad, name, coords, portrait=False)
+    if m.kind == "photo":
+        return _photo(b, m, W, H)
     if m.kind == "flight" and board == "board2":
         return _board2(b, m, W, H, pad, coords)
     if m.kind == "flight" and board == "board3":
@@ -605,3 +617,22 @@ def _bottom_row(b: Builder, m, x0, x1, y):
         for j, (ch, cw) in enumerate(zip(value, widths)):
             b.s.tiles.append(Tile(f"b3-{kind}/{len(value)}/{j}", tx, ty, cw, h_t, b.st["wm"][2], b.st["wm"][3], ch, WHITE))
             tx += cw + 2
+
+
+# ----------------------------------------------------------------------------- Photo screen
+PHOTO_FILE = "photo.jpg"   # lives in ~/.overhead on the Pi (not in GitHub)
+
+
+def _photo(b: Builder, m, W, H):
+    """A family photo filling the whole screen (cropped to fit, never stretched)."""
+    import os
+    from . import config
+    path = config.STATE_DIR / PHOTO_FILE
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        b.text(W / 2, H / 2 - 6, "No photo yet", 16, "semibold", 0.2, align="center")
+        b.text(W / 2, H / 2 + 18, "See the photo steps in the project brief", 10, align="center")
+        return b.s
+    b.s.items.append(Picture(str(path), 0, 0, W, H, stamp))
+    return b.s

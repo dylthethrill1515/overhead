@@ -8,10 +8,10 @@ from __future__ import annotations
 import functools
 import pathlib
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import config
-from .layout import BLACK as BG, Dashed, Dot, Plane, Poly, Rect, Scene, Text, Tile, TILE_BG
+from .layout import BLACK as BG, Dashed, Dot, Picture, Plane, Poly, Rect, Scene, Text, Tile, TILE_BG
 
 FONT_DIR = config.ROOT / "fonts"
 FONT_FILES = {
@@ -116,12 +116,37 @@ class Painter:
     def __init__(self, scale: float):
         self.k = scale
 
+    # --- photos -----------------------------------------------------------
+    _pics: dict = {}
+
+    def _picture(self, img, it, dim: float) -> None:
+        """Fill the box with the photo: scaled to cover it and centred (no stretching), dimmed like the board."""
+        k = self.k
+        w, h = max(1, round(it.w * k)), max(1, round(it.h * k))
+        key = (it.path, it.stamp, w, h)
+        pic = Painter._pics.get(key)
+        if pic is None:
+            try:
+                src = ImageOps.exif_transpose(Image.open(it.path)).convert("RGB")
+            except (OSError, ValueError):
+                return
+            pic = ImageOps.fit(src, (w, h), Image.LANCZOS)
+            Painter._pics.clear()            # keep only the current photo in memory
+            Painter._pics[key] = pic
+        if dim < 0.999:
+            pic = pic.point(lambda v: int(v * dim))
+        img.paste(pic, (round(it.x * k), round(it.y * k)))
+
     # --- static layer -----------------------------------------------------
     def background(self, sc: Scene) -> Image.Image:
         k = self.k
         img = Image.new("RGB", (round(sc.width * k), round(sc.height * k)), rgb(BG, sc.dim))
         d = ImageDraw.Draw(img)
         for it in sc.items:
+            if isinstance(it, Picture):
+                self._picture(img, it, sc.dim)
+                d = ImageDraw.Draw(img)
+                continue
             if isinstance(it, Text):
                 self._text(d, it, sc.dim)
             elif isinstance(it, Rect):

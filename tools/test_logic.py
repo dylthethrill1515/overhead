@@ -165,3 +165,12 @@ assert bp._pick_overhead([_near, _heli, _mil, _emg], t0 + 2).hex == "e1"
 assert bp._pick_overhead([_near, _heli, _mil], t0 + 200).hex == "m1"        # emergency gone: military next
 assert bp._pick_overhead([_near], t0 + 400).hex == "n1"
 print("featured priority ok")
+
+# photo screen: shown while chosen, dimmed at night like the board, and an alert still takes over
+bph = brain.Brain(s, st); bph.photo_on = True
+m = bph.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); assert m.kind == "photo" and m.dim == 1.0
+m = bph.build([], routes, wx, t0, now=t0, local=night); assert m.kind == "photo" and m.dim == s.night_brightness
+m = bph.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=noon); assert m.kind == "flight"
+from overhead import app as _app
+assert _app.SCREENS == ("busy", "board2", "board3", "photo", "clock")
+print("photo screen ok")

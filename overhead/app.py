@@ -87,7 +87,8 @@ def night_theme(theme: str, kind: str) -> str:
 
 
 # What the remote cycles through, in order. The last one is clock mode.
-SCREENS = ("busy", "board2", "board3", "clock")
+SCREENS = ("busy", "board2", "board3", "photo", "clock")
+BOARDS = ("busy", "board2", "board3")
 
 
 def make_scene(model, orientation: str, s: config.Settings, board: str = "busy"):
@@ -111,7 +112,8 @@ def run(args) -> None:
     br.local = data.local
     br.fa = data.fa
     ui = load_ui_state()
-    board = ui.get("board") if ui.get("board") in SCREENS[:-1] else "busy"
+    board = ui.get("board") if ui.get("board") in BOARDS else "busy"
+    br.photo_on = bool(ui.get("photo"))
     orientation = "landscape"   # the board is landscape only
     render_pil.set_theme(s.theme)
     theme_now = s.theme
@@ -130,19 +132,23 @@ def run(args) -> None:
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_c:
                 actions.append("clock")
         for act in actions:
-            if act == "clock":   # one press = next screen: busy sky → Board 2 → Board 3 → clock mode → ...
+            if act == "clock":   # one press = next screen: busy sky → Board 2 → Board 3 → photo → clock → ...
                 showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
-                cur = len(SCREENS) - 1 if showing_clock else SCREENS.index(board)
-                nxt = SCREENS[(cur + 1) % len(SCREENS)]
+                cur = "photo" if br.photo_on else "clock" if showing_clock else board
+                nxt = SCREENS[(SCREENS.index(cur) + 1) % len(SCREENS)]
+                br.photo_on = nxt == "photo"
                 if nxt == "clock":
                     br.clock_override = True
+                elif nxt == "photo":
+                    br.clock_override = None
                 else:
                     board, br.clock_override = nxt, False
                     ui["board"] = board
-                    try:
-                        save_ui_state(ui)
-                    except OSError:
-                        pass
+                ui["photo"] = br.photo_on
+                try:
+                    save_ui_state(ui)
+                except OSError:
+                    pass
                 override_until = now + 3600
                 built_at = 0
                 log.info("remote: %s", nxt)

@@ -80,6 +80,7 @@ class Brain:
         self.s = s
         self.stats = stats
         self.overhead: Aircraft | None = None
+        self.photo_on = False      # remote chose the photo screen
         self.overhead_since = 0.0
         self.table: list = []
         self.table_at = 0.0
@@ -158,6 +159,10 @@ class Brain:
         alert = self.overhead is not None and (self._is_emergency(self.overhead) or self.overhead.military)
         idle = (now - self.last_plane_at) / 60 >= self.s.clock_after_minutes
         if not alert:
+            if self.photo_on:        # the family photo, until the next press (an alert still takes over)
+                m.kind = "photo"
+                m.dim = self.s.night_brightness if night else self._daylight(local)
+                return m
             if self.clock_override is True or (self.clock_override is None and idle and not night):
                 m.dim = self.s.night_brightness if night else self._daylight(local)
                 return self._clock(m)
