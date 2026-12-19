@@ -174,3 +174,23 @@ m = bph.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=noon); a
 from overhead import app as _app
 assert _app.SCREENS == ("busy", "board2", "board3", "photo", "clock")
 print("photo screen ok")
+
+# photo slideshow: every photo in ~/.overhead/photos in turn, one a minute; else the single photo.jpg
+import pathlib as _pl, tempfile as _tf
+from overhead import config as _cfg
+_old = _cfg.STATE_DIR
+with _tf.TemporaryDirectory() as _d:
+    _cfg.STATE_DIR = _pl.Path(_d)
+    assert layout.photo_list() == []
+    (_cfg.STATE_DIR / "photo.jpg").write_bytes(b"x")
+    assert [p.name for p in layout.photo_list()] == ["photo.jpg"]
+    (_cfg.STATE_DIR / "photos").mkdir()
+    for n in ("b.jpg", "a.JPG", "notes.txt", ".hidden.jpg"):
+        (_cfg.STATE_DIR / "photos" / n).write_bytes(b"x")
+    assert [p.name for p in layout.photo_list()] == ["a.JPG", "b.jpg"]
+    _m = brain.Model(); _m.kind = "photo"
+    _p1 = layout._photo(layout.Builder(layout.Scene(800, 500), render_pil.measure, layout.TILES_L), _m, 800, 500, now=0).items[0].path
+    _p2 = layout._photo(layout.Builder(layout.Scene(800, 500), render_pil.measure, layout.TILES_L), _m, 800, 500, now=60).items[0].path
+    assert _p1.endswith("a.JPG") and _p2.endswith("b.jpg")
+_cfg.STATE_DIR = _old
+print("photo slideshow ok")

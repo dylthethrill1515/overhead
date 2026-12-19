@@ -127,7 +127,9 @@ class Painter:
         pic = Painter._pics.get(key)
         if pic is None:
             try:
-                src = ImageOps.exif_transpose(Image.open(it.path)).convert("RGB")
+                raw = Image.open(it.path)
+                raw.draft("RGB", (w, h))            # big camera photos: decode at a smaller size (fast on the Pi)
+                src = ImageOps.exif_transpose(raw).convert("RGB")
             except (OSError, ValueError):
                 return
             pic = ImageOps.fit(src, (w, h), Image.LANCZOS)

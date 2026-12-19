@@ -621,16 +621,34 @@ def _bottom_row(b: Builder, m, x0, x1, y):
 
 # ----------------------------------------------------------------------------- Photo screen
 PHOTO_FILE = "photo.jpg"   # lives in ~/.overhead on the Pi (not in GitHub)
+PHOTO_DIR = "photos"       # ~/.overhead/photos: several photos, shown in turn
+PHOTO_SECONDS = 60         # how long each photo stays up
+PHOTO_TYPES = (".jpg", ".jpeg", ".png")
 
 
-def _photo(b: Builder, m, W, H):
-    """A family photo filling the whole screen (cropped to fit, never stretched)."""
-    import os
+def photo_list() -> list:
+    """The photos to show: everything in ~/.overhead/photos (A to Z), else the single ~/.overhead/photo.jpg."""
     from . import config
-    path = config.STATE_DIR / PHOTO_FILE
+    folder = config.STATE_DIR / PHOTO_DIR
+    try:
+        many = sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES and not p.name.startswith("."))
+    except OSError:
+        many = []
+    if many:
+        return many
+    one = config.STATE_DIR / PHOTO_FILE
+    return [one] if one.exists() else []
+
+
+def _photo(b: Builder, m, W, H, now: float | None = None):
+    """A family photo filling the whole screen (cropped to fit, never stretched); with several, a new one each minute."""
+    import os
+    import time
+    photos = photo_list()
+    path = photos[int((now or time.time()) // PHOTO_SECONDS) % len(photos)] if photos else None
     try:
         stamp = os.path.getmtime(path)
-    except OSError:
+    except (OSError, TypeError):
         b.text(W / 2, H / 2 - 6, "No photo yet", 16, "semibold", 0.2, align="center")
         b.text(W / 2, H / 2 + 18, "See the photo steps in the project brief", 10, align="center")
         return b.s
