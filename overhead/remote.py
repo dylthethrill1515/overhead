@@ -1,4 +1,4 @@
-"""The Bluetooth remote (any key on it): each press shows the next screen (busy sky, Board 2, Board 3, clock).
+"""The Bluetooth remote (any key on it): each press shows the next screen (photos, Board 3, Board 2, busy sky, clock).
 
 Phone camera clickers ("AB Shutter3"), the 8BitDo Micro in keyboard mode and most Bluetooth
 clickers show up as a keyboard, so any key works. Clickers that send two keys per click

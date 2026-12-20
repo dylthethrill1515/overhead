@@ -172,7 +172,7 @@ m = bph.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon); asser
 m = bph.build([], routes, wx, t0, now=t0, local=night); assert m.kind == "photo" and m.dim == s.night_brightness
 m = bph.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=noon); assert m.kind == "flight"
 from overhead import app as _app
-assert _app.SCREENS == ("busy", "board2", "board3", "photo", "clock")
+assert _app.SCREENS == ("photo", "board3", "board2", "busy", "clock")
 print("photo screen ok")
 
 # photo slideshow: every photo in ~/.overhead/photos in turn, one a minute; else the single photo.jpg

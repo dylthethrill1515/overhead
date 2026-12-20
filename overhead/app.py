@@ -87,7 +87,7 @@ def night_theme(theme: str, kind: str) -> str:
 
 
 # What the remote cycles through, in order. The last one is clock mode.
-SCREENS = ("busy", "board2", "board3", "photo", "clock")
+SCREENS = ("photo", "board3", "board2", "busy", "clock")   # remote order
 BOARDS = ("busy", "board2", "board3")
 
 
@@ -132,7 +132,7 @@ def run(args) -> None:
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_c:
                 actions.append("clock")
         for act in actions:
-            if act == "clock":   # one press = next screen: busy sky → Board 2 → Board 3 → photo → clock → ...
+            if act == "clock":   # one press = next screen: photos → Board 3 → Board 2 → busy sky → clock → ...
                 showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
                 cur = "photo" if br.photo_on else "clock" if showing_clock else board
                 nxt = SCREENS[(SCREENS.index(cur) + 1) % len(SCREENS)]
