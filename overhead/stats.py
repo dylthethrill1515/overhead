@@ -9,6 +9,25 @@ import time
 from . import config
 
 
+HISTORY_DAYS = 14   # past days' flight lists kept in ~/.overhead/history
+
+
+def archive(day: str, seen: dict) -> None:
+    """Keep a finished day's flight list (for `python3 -m overhead.history`), and drop lists older than 14 days."""
+    if not seen:
+        return
+    folder = config.STATE_DIR / "history"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{day}.json").write_text(json.dumps({"day": day, "seen": seen}))
+        cutoff = (dt.date.today() - dt.timedelta(days=HISTORY_DAYS)).isoformat()
+        for f in folder.glob("*.json"):
+            if f.stem < cutoff:
+                f.unlink()
+    except OSError:
+        pass
+
+
 class Stats:
     SAVE_EVERY = 300  # seconds: keeps memory-card writes rare
 
@@ -21,12 +40,15 @@ class Stats:
             raw = json.loads(self.path.read_text())
             if raw.get("day") == self.day:
                 self.seen = raw.get("seen", {})
+            elif raw.get("day") and raw.get("seen"):
+                archive(raw["day"], raw["seen"])        # the Pi was off over midnight: keep that day's list
         except Exception:
             pass
 
     def _roll(self) -> None:
         today = dt.date.today().isoformat()
         if today != self.day:
+            archive(self.day, self.seen)
             self.day, self.seen = today, {}
 
     def record(self, hex_id: str, flight: str, dest_code: str, type_code: str, dist_nm: float, alt_ft: int | None,

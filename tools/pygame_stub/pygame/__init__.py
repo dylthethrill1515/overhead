@@ -9,7 +9,15 @@ class Surface:
     def get_width(self): return self.img.width
     def get_height(self): return self.img.height
     def get_size(self): return self.img.size
-    def blit(self, s, pos): self.img.paste(s.img, (int(pos[0]), int(pos[1])))
+    def blit(self, s, pos):
+        a = getattr(s, "alpha", None)
+        if a is None:
+            self.img.paste(s.img, (int(pos[0]), int(pos[1])))
+        else:
+            box = (int(pos[0]), int(pos[1]), int(pos[0]) + s.img.width, int(pos[1]) + s.img.height)
+            self.img.paste(Image.blend(self.img.crop(box), s.img, a / 255), box[:2])
+    def copy(self): return Surface(self.img.copy())
+    def set_alpha(self, a): self.alpha = a
     def fill(self, c): self.img.paste(c, (0, 0, *self.img.size))
 class _Image:
     @staticmethod

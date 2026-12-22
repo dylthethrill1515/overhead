@@ -194,3 +194,21 @@ with _tf.TemporaryDirectory() as _d:
     assert _p1.endswith("a.JPG") and _p2.endswith("b.jpg")
 _cfg.STATE_DIR = _old
 print("photo slideshow ok")
+
+# daily history: a finished day is kept, and old lists are dropped after 14 days
+from overhead import stats as _st
+with _tf.TemporaryDirectory() as _d:
+    _cfg.STATE_DIR = _pl.Path(_d)
+    _st.archive("2000-01-01", {"x": {"flight": "OLD"}})                     # far too old: pruned on the next save
+    _y = (__import__("datetime").date.today() - __import__("datetime").timedelta(days=1)).isoformat()
+    _st.archive(_y, {"h1": {"flight": "AC 1", "dest": "YYZ"}, "h2": {"flight": "CGXYZ", "dest": ""}})
+    assert sorted(p.stem for p in (_cfg.STATE_DIR / "history").glob("*.json")) == [_y]
+_cfg.STATE_DIR = _old
+print("history ok")
+
+# cross-fade happens only between two different photos
+from overhead import display as _dsp
+_s1 = layout.Scene(800, 500); _s1.items.append(layout.Picture("/a.jpg", 0, 0, 800, 500))
+_s2 = layout.Scene(800, 500); _s2.items.append(layout.Picture("/b.jpg", 0, 0, 800, 500))
+assert _dsp._photo_path(_s1) == "/a.jpg" and _dsp._photo_path(layout.Scene(800, 500)) is None
+print("cross-fade ok")

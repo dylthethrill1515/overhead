@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 import pygame
 from PIL import Image
@@ -11,6 +12,15 @@ from . import render_pil
 from .render_pil import Painter
 
 Q_STEPS = 10  # flap positions per flip (cached, so repeated letters cost nothing)
+FADE_SECONDS = 1.0  # cross-fade between photos
+
+
+def _photo_path(scene) -> str | None:
+    from .layout import Picture
+    for it in getattr(scene, "items", []):
+        if isinstance(it, Picture):
+            return it.path
+    return None
 
 
 def _to_surface(img: Image.Image, fmt: pygame.Surface | None = None) -> pygame.Surface:
@@ -159,17 +169,32 @@ class Display:
         self.anim.update(scene.tiles, now, fresh=fresh)
         self.scene = scene
         if fresh or old._static_sig != static_sig:
-            self._paint_all(now)
+            a, b = _photo_path(old) if old else None, _photo_path(scene)
+            self._paint_all(now, fade=bool(a and b and a != b))   # next photo: cross-fade
 
-    def _paint_all(self, now: float) -> None:
+    def _paint_all(self, now: float, fade: bool = False) -> None:
         sc = self.scene
+        before = self.screen.copy() if fade else None
         bg = self._surf(self.painter.background(sc))
         self.screen.fill(render_pil.rgb("#000000", sc.dim))
         self.screen.blit(self._rotate(bg), self._place(0, 0, bg.get_width(), bg.get_height()))
         for t in sc.tiles:
             self._draw_tile(t, now, force=True)
+        if before is not None:
+            after = self.screen.copy()
+            start = time.monotonic()
+            while True:                      # as many steps as the Pi can draw in about a second
+                f = min(1.0, (time.monotonic() - start) / FADE_SECONDS)
+                if f >= 1.0:
+                    break
+                self.screen.blit(before, (0, 0))
+                after.set_alpha(int(255 * f))
+                self.screen.blit(after, (0, 0))
+                self._present()
+            after.set_alpha(None)
+            self.screen.blit(after, (0, 0))
         self._present()
-        self._last_full = now
+        self._last_full = time.time() if before is not None else now
 
     def _draw_tile(self, t, now: float, force: bool = False):
         st = self.anim.state(t.key, now)
