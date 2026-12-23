@@ -135,6 +135,9 @@ def run(args) -> None:
             if act == "clock":   # one press = next screen: photos → Board 3 → Board 2 → busy sky → clock → ...
                 showing_clock = disp.scene is not None and any(t.key.startswith("clock/") for t in disp.scene.tiles)
                 cur = "photo" if br.photo_on else "clock" if showing_clock else board
+                if br.christmas_on():        # the Christmas message: this press ends it for good, then photos
+                    br.end_christmas()
+                    cur = SCREENS[-1]
                 nxt = SCREENS[(SCREENS.index(cur) + 1) % len(SCREENS)]
                 br.photo_on = nxt == "photo"
                 if nxt == "clock":

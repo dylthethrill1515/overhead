@@ -156,6 +156,10 @@ class Brain:
             m.kind, m.notice = "night", notice
             return m
         night = self._is_night(local)
+        if self.christmas_on():      # turned on from the Terminal; stays until the first remote press
+            m.kind = "christmas"
+            m.dim = self.s.night_brightness if night else self._daylight(local)
+            return m
         alert = self.overhead is not None and (self._is_emergency(self.overhead) or self.overhead.military)
         idle = (now - self.last_plane_at) / 60 >= self.s.clock_after_minutes
         if not alert:
@@ -175,6 +179,17 @@ class Brain:
         if self.overhead is None:
             return self._clear(m, now)
         return self._flight(m, planes, routes, now)
+
+    @staticmethod
+    def christmas_on() -> bool:
+        return (config.STATE_DIR / "christmas-now").exists()
+
+    @staticmethod
+    def end_christmas() -> None:
+        try:
+            (config.STATE_DIR / "christmas-now").unlink()
+        except OSError:
+            pass
 
     @staticmethod
     def _wifi_notice() -> str:

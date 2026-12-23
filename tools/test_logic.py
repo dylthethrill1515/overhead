@@ -212,3 +212,18 @@ _s1 = layout.Scene(800, 500); _s1.items.append(layout.Picture("/a.jpg", 0, 0, 80
 _s2 = layout.Scene(800, 500); _s2.items.append(layout.Picture("/b.jpg", 0, 0, 800, 500))
 assert _dsp._photo_path(_s1) == "/a.jpg" and _dsp._photo_path(layout.Scene(800, 500)) is None
 print("cross-fade ok")
+
+# Merry Christmas: on while ~/.overhead/christmas-now exists (even with traffic), gone once ended
+with _tf.TemporaryDirectory() as _d:
+    _cfg.STATE_DIR = _pl.Path(_d)
+    bx = brain.Brain(s, st)
+    assert bx.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon).kind == "flight"
+    (_cfg.STATE_DIR / "christmas-now").touch()
+    m = bx.build(demo.SCENARIOS["military"], routes, wx, t0, now=t0, local=noon)
+    assert m.kind == "christmas"
+    _sc = layout.landscape(m, render_pil.measure, "Kanata", "x")
+    assert "".join(t.char for t in _sc.tiles) == "MERRYCHRISTMASMOM"
+    bx.end_christmas()
+    assert bx.build(demo.SCENARIOS["busy"], routes, wx, t0, now=t0, local=noon).kind == "flight"
+_cfg.STATE_DIR = _old
+print("christmas ok")

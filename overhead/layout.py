@@ -18,7 +18,7 @@ TILES_L = {"fx": (28, 40, 36, 3), "b10": (38, 54, 48, 4), "dx": (24, 40, 35, 3),
 TILES_L["dxl"] = (24, 40, 32, 3)
 # Board 2 and Board 3 (big centred flight)
 TILES_L.update({"hf2": (54, 76, 68, 5), "ha2": (68, 96, 86, 6), "rt2": (46, 64, 52, 5),
-                "ha3": (64, 90, 80, 6), "rt3": (38, 53, 44, 4), "wm": (21, 31, 25, 3)})   # light theme destination: smaller letters so a W clears the tile edges
+                "ha3": (64, 90, 80, 6), "rt3": (38, 53, 44, 4), "wm": (21, 31, 25, 3), "xm": (64, 90, 80, 6)})   # light theme destination: smaller letters so a W clears the tile edges
 TILES_P = dict(TILES_L, fx=(34, 48, 43, 3), ac=(30, 42, 37, 3), wl=(22, 31, 28, 3), tw=(14, 20, 18, 2),
                dx=(30, 44, 39, 3), ck=(80, 114, 102, 6))
 
@@ -342,6 +342,8 @@ def landscape(m, measure, name, coords, board="busy") -> Scene:
         return _clock(b, m, W, H, pad, name, coords, portrait=False)
     if m.kind == "photo":
         return _photo(b, m, W, H)
+    if m.kind == "christmas":
+        return _christmas(b, m, W, H, pad)
     if m.kind == "flight" and board == "board2":
         return _board2(b, m, W, H, pad, coords)
     if m.kind == "flight" and board == "board3":
@@ -645,7 +647,7 @@ def _photo(b: Builder, m, W, H, now: float | None = None):
     import os
     import time
     photos = photo_list()
-    path = photos[int((now or time.time()) // PHOTO_SECONDS) % len(photos)] if photos else None
+    path = photos[int((time.time() if now is None else now) // PHOTO_SECONDS) % len(photos)] if photos else None
     try:
         stamp = os.path.getmtime(path)
     except (OSError, TypeError):
@@ -653,4 +655,19 @@ def _photo(b: Builder, m, W, H, now: float | None = None):
         b.text(W / 2, H / 2 + 18, "See the photo steps in the project brief", 10, align="center")
         return b.s
     b.s.items.append(Picture(str(path), 0, 0, W, H, stamp))
+    return b.s
+
+
+# ----------------------------------------------------------------------------- Merry Christmas (shown once)
+def _christmas(b: Builder, m, W, H, pad):
+    """MERRY / CHRISTMAS / MOM in big tiles that flip in; MOM in the accent colour."""
+    b.text(pad, 26 + 12, "OVERHEAD", 13, "semibold", 0.34)
+    b.text(W - pad + 2.4, 26 + 12, m.date.split(", ")[-1].upper() if m.date else "", 11, align="right")
+    rows = ("MERRY", "CHRISTMAS", "MOM")
+    th, gap, rgap = b.st["xm"][1], 8, 18
+    y = (H - (len(rows) * th + (len(rows) - 1) * rgap)) / 2
+    for r, word in enumerate(rows):
+        w = b.group_w("xm", len(word), gap)
+        b.tiles(f"xmas{r}", W / 2 - w / 2, y, word, "xm", gap, color=YELLOW if word == "MOM" else WHITE)
+        y += th + rgap
     return b.s
