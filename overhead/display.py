@@ -170,7 +170,7 @@ class Display:
         self.scene = scene
         if fresh or old._static_sig != static_sig:
             a, b = _photo_path(old) if old else None, _photo_path(scene)
-            self._paint_all(now, fade=bool(a and b and a != b))   # next photo: cross-fade
+            self._paint_all(now, fade=bool(old and b and a != b))   # a photo appears (new photo, or arriving from another screen): fade it in
 
     def _paint_all(self, now: float, fade: bool = False) -> None:
         sc = self.scene
