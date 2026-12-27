@@ -202,13 +202,13 @@ class Display:
             if not force and getattr(t, "_last", None) == ("still", st[1]):
                 return None
             key = ("still", st[1])
-            surf = self._tile_surface((t.w, t.h, t.font, t.radius), st[1], "", -1, t.color, self.scene.dim, t)
+            surf = self._tile_surface((t.w, t.h, t.font, t.radius, t.bold), st[1], "", -1, t.color, self.scene.dim, t)
         else:
             qi = min(Q_STEPS - 1, int(st[3] * Q_STEPS))
             key = ("flip", st[1], st[2], qi)
             if not force and getattr(t, "_last", None) == key:
                 return None
-            surf = self._tile_surface((t.w, t.h, t.font, t.radius), st[1], st[2], qi, t.color, self.scene.dim, t)
+            surf = self._tile_surface((t.w, t.h, t.font, t.radius, t.bold), st[1], st[2], qi, t.color, self.scene.dim, t)
         t._last = key
         k = self.painter.k
         x, y = round(t.x * k), round(t.y * k)

@@ -16,8 +16,11 @@ from .layout import BLACK as BG, Dashed, Dot, Picture, Plane, Poly, Rect, Scene,
 FONT_DIR = config.ROOT / "fonts"
 FONT_FILES = {
     "tile": ["BarlowCondensed-SemiBold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"],
+    "tile-bold": ["BarlowCondensed-Bold.ttf", "BarlowCondensed-SemiBold.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"],
     "medium": ["Inter-Medium.ttf", "Inter-Medium.otf", "/usr/share/fonts/opentype/inter/Inter-Medium.otf"],
     "semibold": ["Inter-SemiBold.ttf", "Inter-SemiBold.otf", "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"],
+    "bold": ["Inter-Bold.otf", "/usr/share/fonts/opentype/inter/Inter-Bold.otf", "Inter-SemiBold.otf"],
 }
 # plane icon (Material 'flight', turned to point right), 24 x 24 units
 PLANE = [(21, 16), (21, 14), (13, 9), (13, 3.5), (12.5, 2.2), (11.5, 2), (10.5, 2.2), (10, 3.5), (10, 9), (2, 14),
@@ -222,18 +225,19 @@ class Painter:
         return round(t.w * self.k), round(t.h * self.k)
 
     @functools.lru_cache(maxsize=2048)
-    def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple, bg: tuple, tile: tuple) -> Image.Image:
+    def _face(self, w: int, h: int, radius: int, font_px: int, ch: str, colour: tuple, bg: tuple, tile: tuple, kind: str = "tile") -> Image.Image:
         img = Image.new("RGB", (w, h), bg)
         img.paste(Image.new("RGB", (w, h), tile), (0, 0), _round_mask(w, h, radius))
         d = ImageDraw.Draw(img)
         if ch.strip():
-            d.text((w / 2, h / 2), ch, font=font("tile", font_px), fill=colour, anchor="mm")
+            d.text((w / 2, h / 2), ch, font=font(kind, font_px), fill=colour, anchor="mm")
         return img
 
     def face(self, t: Tile, ch: str | None = None, dim: float = 1.0) -> Image.Image:
         w, h = self.tile_size(t)
         return self._face(w, h, max(1, round(t.radius * self.k)), round(t.font * self.k), ch if ch is not None else t.char,
-                          rgb(t.color, dim), rgb(BG, dim), rgb(TILE_BG, dim))
+                          rgb(t.color, dim), rgb(BG, dim), rgb(TILE_BG, dim),
+                          "tile-bold" if getattr(t, "bold", False) else "tile")
 
     def flap_frame(self, t: Tile, cur: str, nxt: str, q: float, dim: float = 1.0) -> Image.Image:
         """One animation frame of a flap turning from `cur` to `nxt`; q runs 0..1."""

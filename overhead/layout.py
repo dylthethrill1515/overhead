@@ -17,8 +17,9 @@ TILES_L = {"fx": (28, 40, 36, 3), "b10": (38, 54, 48, 4), "dx": (24, 40, 35, 3),
            "ck": (112, 158, 142, 8), "dt": (30, 42, 38, 3)}
 TILES_L["dxl"] = (24, 40, 32, 3)
 # Board 2 and Board 3 (big centred flight)
-TILES_L.update({"hf2": (54, 76, 68, 5), "ha2": (68, 96, 86, 6), "rt2": (64, 90, 70, 6),
+TILES_L.update({"hf2": (54, 76, 68, 5), "ha2": (68, 96, 86, 6), "rt2": (72, 100, 78, 6),
                 "ha3": (64, 90, 80, 6), "rt3": (46, 64, 52, 5), "wm": (21, 31, 25, 3), "xm": (64, 90, 80, 6)})   # light theme destination: smaller letters so a W clears the tile edges
+BOLD_TILES = {"rt2"}   # Board 2 airport codes: bold letters
 TILES_P = dict(TILES_L, fx=(34, 48, 43, 3), ac=(30, 42, 37, 3), wl=(22, 31, 28, 3), tw=(14, 20, 18, 2),
                dx=(30, 44, 39, 3), ck=(80, 114, 102, 6))
 
@@ -29,7 +30,7 @@ class Text:
     y: float            # baseline
     text: str
     size: float
-    weight: str = "medium"      # "medium" | "semibold"
+    weight: str = "medium"      # "medium" | "semibold" | "bold"
     tracking: float = 0.22      # em
     color: str = WHITE
     align: str = "left"         # left | right | center
@@ -98,6 +99,7 @@ class Tile:
     radius: float
     char: str
     color: str = WHITE
+    bold: bool = False
 
 
 @dataclass
@@ -139,7 +141,7 @@ class Builder:
             text = text.ljust(n)
         for i, ch in enumerate(text[:n]):
             c = YELLOW if (yellow_to is not None and i < yellow_to) else color
-            self.s.tiles.append(Tile(f"{key}/{n}/{i}", x + i * (w + gap), y, w, h, fs, r, ch, c))
+            self.s.tiles.append(Tile(f"{key}/{n}/{i}", x + i * (w + gap), y, w, h, fs, r, ch, c, style in BOLD_TILES))
         return self.group_w(style, n, gap), h
 
 
@@ -557,14 +559,14 @@ def _hero(b: Builder, m, W, y, label_size, aircraft_style):
 
 def _board2(b: Builder, m, W, H, pad, coords):
     """Board 2: big centred flight and aircraft, big airport codes, no table."""
-    heights = [20, 12 + 22 + 76 + 12 + 96, 140, 11]
+    heights = [20, 12 + 22 + 76 + 12 + 96, 156, 11]
     gap = (H - 26 - 22 - sum(heights)) / 3
     y = 26 + _big_header(b, m, W, pad, coords) + gap
     y += _hero(b, m, W, y, 12, "ha2") + gap
-    _route(b, m, pad, W - pad, y, "rt2", 112, 57, 140, gap=4, city_size=22, city_weight="semibold", city_track=0.14,
+    _route(b, m, pad, W - pad, y, "rt2", 122, 62, 156, gap=4, city_size=26, city_weight="bold", city_track=0.14,
            readouts=False)
     if m.route:
-        _readouts(b, m, W / 2, y + 91)
+        _readouts(b, m, W / 2, y + 96)
     _footer(b, m, W, H, pad)
     return b.s
 
