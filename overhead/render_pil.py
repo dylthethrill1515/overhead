@@ -160,7 +160,8 @@ class Painter:
                 x, y = it.x1, it.y
                 while x < it.x2:
                     x2 = min(it.x2, x + it.dash)
-                    _rect(d, x * k, (y - 0.5) * k, x2 * k - 1, (y + 0.5) * k - 1, rgb(it.color, sc.dim))
+                    th = getattr(it, "thick", 1) / 2
+                    _rect(d, x * k, (y - th) * k, x2 * k - 1, (y + th) * k - 1, rgb(it.color, sc.dim))
                     x += it.dash + it.gap
             elif isinstance(it, Dot):
                 box = ((it.cx - it.r) * k, (it.cy - it.r) * k, (it.cx + it.r) * k, (it.cy + it.r) * k)
